@@ -774,6 +774,28 @@ for(const type of ['gesturestart','gesturechange','gestureend']){
   },{capture:true,passive:false});
 }
 window.addEventListener('blur',mainPreviewCancel);window.addEventListener('resize',mainPreviewCancel);window.addEventListener('pagehide',mainPreviewCancel);
+// Close the current accordion only. Bring its heading back out from under
+// the sticky preview, just like PHOTO FRAME, without touching the artwork.
+function closeSettingsSection(d){
+  if(!d?.open)return false;
+  const summary=d.querySelector(':scope > summary');
+  d.open=false;
+  if(!summary)return true;
+  summary.focus?.({preventScroll:true});
+  const panel=$('settingsPanel'),land=!!window.matchMedia?.('(orientation: landscape) and (max-height: 600px)').matches;
+  const singleColumn=!!window.matchMedia?.('(max-width: 700px)').matches;
+  const top=land?panel.getBoundingClientRect().top:singleColumn?Math.max(0,$('mainPreviewCard').getBoundingClientRect().bottom):0;
+  const delta=summary.getBoundingClientRect().top-top;
+  if(delta<0){
+    if(land)panel.scrollTop=Math.max(0,panel.scrollTop+delta);
+    else window.scrollTo(0,Math.max(0,window.scrollY+delta));
+  }
+  return true;
+}
+$('settingsPanel').addEventListener('click',e=>{
+  const b=e.target.closest?.('.menuCloseButton');if(!b)return;
+  const d=b.closest('details');if(d)closeSettingsSection(d);
+});
 $('thumbs').addEventListener('click',e=>{
   if(loading)return;const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.addPhotos){$('file').click();return}

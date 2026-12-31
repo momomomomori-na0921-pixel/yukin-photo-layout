@@ -338,3 +338,11 @@ html.flow-preparing,html.flow-preparing body{overflow:hidden}
 #miniHeadingActions #newProject{font-size:10px;min-height:26px;padding:3px 6px;border-radius:5px}
 #miniHeading::after{content:"";display:block;height:2.4px;margin-top:4px;border-radius:2px;background:linear-gradient(90deg,transparent 0%,#68c8e4 8%,#b4c5ee 51%,#efa8c5 92%,transparent 100%)}
 @media(orientation:landscape) and (max-height:600px){#miniHeading{margin-bottom:3px}#miniHeadingActions #newProject{min-height:23px}}
+
+
+/* 1.4.4: compact close button at the bottom right of each settings panel.
+   The visible 40×18 label matches PHOTO FRAME; the hit area is larger. */
+.settings .menuCloseRow{display:flex;justify-content:flex-end;margin-top:6px}
+.settings details:not([open])>.menuCloseRow{display:none}
+.settings .menuCloseButton{position:relative;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:48px;min-width:48px;height:32px;min-height:32px;margin:0;padding:0;border:0;background:transparent;color:#444;cursor:pointer;font-weight:400}
+.settings .menuCloseButton span{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:40px;height:18px;border:1px solid #bbb;border-radius:3px;background:linear-gradient(#fafafa,#d5d5d5);font-size:10px;line-height:1;white-space:nowrap;pointer-events:none}
