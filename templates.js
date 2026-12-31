@@ -46,3 +46,7 @@ addT('センターオーバーレイ','ART',[[0,0,100,50],[0,50,100,50],[30,30,4
 addT('オーバルフレーム','ART',[[0,0,100,50],[0,50,100,50],[12,30,76,42]],{free:true,shapeLast:'ellipse',decorLast:'classic'});
 addT('ラウンドコラージュ','ART',[[12,11,56,46],[39,48,48,40]],{free:true,bg:true,shapeAll:'ellipse'});
 addT('フリーフローティング','LAYER',[[9,10,51,35],[45,39,45,35],[12,73,43,20]],{free:true,bg:true});
+
+// Additional basic grids guarantee a matching layout for every selectable 1–9 photo count.
+addT('7分割','BASIC',[[0,0,50,100/3],[50,0,50,100/3],[0,100/3,50,100/3],[50,100/3,50,100/3],[0,200/3,100/3,100/3],[100/3,200/3,100/3,100/3],[200/3,200/3,100/3,100/3]]);
+addT('8分割','BASIC',grid(2,4));
