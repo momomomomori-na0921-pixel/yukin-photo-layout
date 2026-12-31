@@ -1,4 +1,4 @@
-const CACHE='yukin-layout-1.1.0';
+const CACHE='yukin-layout-1.1.1';
 const APP=['./','./index.html','./style.css','./app.js','./start.js','./templates.js','./manifest.webmanifest','./icon-192.png','./icon-512.png','./fonts/YFreenie.ttf','./fonts/YFzeyada.ttf','./fonts/YFshadows.ttf','./fonts/YFbebas.ttf','./fonts/YFabril.ttf','./fonts/YFschoolbell.ttf','./fonts/YFboogaloo.ttf','./fonts/YFcoiny.ttf','./fonts/YFbangers.ttf','./fonts/YFdseg.ttf'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(APP)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('yukin-layout-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

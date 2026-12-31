@@ -3,7 +3,7 @@
 <body>
 <section id="startFlow" class="start-flow" aria-label="新規作成">
   <div class="flow-shell">
-    <header class="flow-brand"><div class="brand"><h1>YUKIN PHOTO LAYOUT</h1><small>Personal photography studio · Ver. 1.1.0</small></div></header>
+    <header class="flow-brand"><div class="brand"><h1>YUKIN PHOTO LAYOUT</h1><small><span class="flow-brand-tagline">Personal photography studio · </span>Ver. 1.1.1</small></div></header>
     <div id="flowNav" class="flow-nav" hidden><button id="flowBack" class="flow-back" aria-label="前の画面に戻る">‹ 戻る</button><h2 id="flowTitle"></h2><span id="flowStep"></span></div>
     <div id="flowBody"></div>
     <div class="flow-footer" id="flowFooter" hidden><div id="flowStatus" aria-live="polite"></div><button id="flowNext" class="primary"></button></div>
@@ -11,7 +11,7 @@
   <input id="flowFile" type="file" accept="image/*" multiple hidden>
 </section>
 <main id="mainEditor" hidden>
-<header><div class="brand"><h1>YUKIN PHOTO LAYOUT</h1><small>Personal photography studio · Ver. 1.1.0</small></div><button id="newProject" class="new-project">新規作成</button><button class="icon-btn" id="help" aria-label="使い方">?</button></header>
+<header><div class="brand"><h1>YUKIN PHOTO LAYOUT</h1><small>Personal photography studio · Ver. 1.1.1</small></div><button id="newProject" class="new-project">新規作成</button><button class="icon-btn" id="help" aria-label="使い方">?</button></header>
 <div class="workspace">
 <section class="preview card">
 <div class="toolbar"><button class="icon-btn" id="reset" title="初期化" aria-label="初期化"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l-4 4 4 4 M8 8h4a6 6 0 1 1-6 6"/></svg></button><button class="icon-btn" id="undo" aria-label="元に戻す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12"/></svg></button><button class="icon-btn" id="redo" aria-label="やり直す"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12" transform="translate(24 0) scale(-1 1)"/></svg></button><button class="icon-btn" id="full" aria-label="全画面プレビュー"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5 M16 3h5v5 M21 16v5h-5 M3 16v5h5"/></svg></button><span class="zoom-label">プレビュー <button class="plain" id="zoomReset">100%</button></span><input id="zoom" type="range" min="100" max="500" value="100" aria-label="プレビュー倍率"></div>

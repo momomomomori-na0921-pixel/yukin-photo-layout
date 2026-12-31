@@ -58,6 +58,28 @@ function flowToggleBackground(id){
   const i=flow.photos.indexOf(id);if(i>=0)flow.photos.splice(i,1);
   return true;
 }
+// Removing a candidate also removes all of its roles in the preparation.
+function flowRemovePhoto(id){
+  if(flow.busy||!flow.pool.includes(id))return false;
+  flow.pool=flow.pool.filter(p=>p!==id);
+  flow.photos=flow.photos.filter(p=>p!==id);
+  if(flow.bg===id)flow.bg=null;
+  const item=imageStore.get(id);
+  if(item?.url)URL.revokeObjectURL(item.url);
+  imageStore.delete(id);
+  return true;
+}
+function flowGalleryOrder(){
+  return [...flow.photos,...flow.pool.filter(id=>!flow.photos.includes(id))];
+}
+function flowReorderTo(id,target){
+  if(flow.busy||id===target)return false;
+  const from=flow.photos.indexOf(id),to=flow.photos.indexOf(target);
+  if(from<0||to<0)return false;
+  flow.photos.splice(from,1);
+  flow.photos.splice(to,0,id);
+  return true;
+}
 function flowReorder(id,delta){
   const a=flow.photos,i=a.indexOf(id),j=i+delta;
   if(i<0||j<0||j>=a.length)return false;
@@ -102,31 +124,31 @@ function flowLayoutHTML(){
     '<div class="flow-panel"><div class="flow-heading"><h3>レイアウト</h3>'+count+'</div><div class="flow-categories">'+cats+'</div><div class="flow-templates">'+(cards||'<div class="empty">このカテゴリーに該当するレイアウトはありません</div>')+'</div></div>';
 }
 function flowPhotoHTML(){
-  const required=flow.order==='layouts'?flowLimit():null;
-  const preview=flow.order==='layouts'?flowPreviewHTML():'';
-  const cards=flow.pool.map(id=>{
+  const preview=flow.order==='layouts'&&flowT()?
+    '<div class="flow-fixed-preview" aria-label="レイアウトプレビュー"><canvas id="flowPreviewCanvas" aria-label="選択したレイアウトのプレビュー"></canvas></div>':'';
+  const cards=flowGalleryOrder().map(id=>{
     const i=flow.photos.indexOf(id),bg=id===flow.bg,chosen=i>=0,meta=flowPhotoRatio(id);
-    return '<div class="flow-photo '+(chosen?'selected ':'')+(bg?'is-bg':'')+'">'+
-      '<button class="flow-pick" data-flow-photo="'+id+'" aria-pressed="'+chosen+'" aria-label="'+esc((chosen?'配置から外す ':'配置する ')+meta)+'"><img src="'+esc(flowThumb(id))+'" alt="'+esc(meta)+'" loading="lazy"><span class="ratio-tag">'+esc(meta)+'</span><span class="order-badge '+(chosen?'':'empty')+'">'+(chosen?i+1:'＋')+'</span></button>'+
-      '<div class="flow-photo-actions"><button class="bg-pick" data-flow-bg="'+id+'" aria-pressed="'+bg+'">'+(bg?'背景 ✓':'背景に指定')+'</button></div>'+
-      (chosen&&flow.photos.length>1?'<div class="row" style="gap:3px"><button class="reorder" data-flow-move="'+id+'" data-flow-dir="-1" '+(i===0?'disabled':'')+' aria-label="配置順を前へ">‹ 前へ</button><button class="reorder" data-flow-move="'+id+'" data-flow-dir="1" '+(i===flow.photos.length-1?'disabled':'')+' aria-label="配置順を後へ">次へ ›</button></div>':'')+'</div>';
+    const key=esc(id);
+    return '<div class="flow-photo '+(chosen?'selected ':'')+(bg?'is-bg':'')+'" data-flow-card="'+key+'">'+
+      '<button class="flow-pick" data-flow-photo="'+key+'" aria-pressed="'+chosen+'" aria-label="'+esc((chosen?'配置から外す ':'配置する ')+meta)+'" '+(flow.busy?'disabled':'')+'>'+
+      '<img src="'+esc(flowThumb(id))+'" alt="'+esc(meta)+'" draggable="false" loading="lazy">'+
+      '<span class="order-badge '+(chosen?'':'empty')+'">'+(chosen?i+1:'＋')+'</span></button>'+
+      '<button class="flow-remove" data-flow-remove="'+key+'" aria-label="読み込んだ写真を削除" title="削除" '+(flow.busy?'disabled':'')+'><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>'+
+      '<span class="ratio-tag">'+esc(meta)+'</span>'+
+      '<button class="bg-pick" data-flow-bg="'+key+'" aria-pressed="'+bg+'" aria-label="'+(bg?'背景指定を解除':'背景に指定')+'" '+(flow.busy?'disabled':'')+'>'+(bg?'背景 ✓':'背景')+'</button></div>';
   }).join('');
-  return preview+'<div class="flow-panel"><div class="flow-heading"><h3>写真をまとめて読み込む</h3><span class="flow-count">'+flow.pool.length+'枚</span></div>'+
-    (flow.pool.length?
-      '<div class="flow-file-action"><button class="secondary" data-flow-import="yes" '+(flow.busy?'disabled':'')+'>＋ 写真を追加</button></div><div class="flow-heading"><h3>配置写真 '+flow.photos.length+(required?' / '+required:'')+'枚</h3><button class="flow-bg-unset" data-flow-clear-bg="yes" '+(!flow.bg?'disabled':'')+'>背景：'+(flow.bg?'解除':'なし')+'</button></div><p class="flow-instruction">写真をタップして選択・解除。番号は配置順です。背景もここから指定できます。同じ写真を両方に使う場合は背景指定後に写真をタップ。</p><div class="flow-gallery">'+cards+'</div>':
-      '<div class="flow-empty"><button class="primary" data-flow-import="yes" '+(flow.busy?'disabled':'')+'>写真を選択</button><small>複数選択できます'+(required?'（配置写真 '+required+'枚と任意の背景）':'')+'</small></div>')+
-    (flow.busy?'<div class="flow-busy" role="status">写真を読み込んでいます…</div>':'')+
-    (!required&&flow.pool.length?'<p class="flow-instruction">配置写真は最大'+FLOW_MAX+'枚。背景写真は枚数に含みません。</p>':'')+
-    (required&&flow.pool.length>required?'<p class="flow-instruction">配置は'+required+'枚まで。未選択の候補は作品に含まれません。</p>':'')+
-    '</div>';
+  const add='<button class="flow-add-tile" data-flow-import="yes" aria-label="写真を追加" title="写真を追加" '+(flow.busy?'disabled':'')+'><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 7v18M7 16h18"/></svg></button>';
+  return preview+'<div class="flow-gallery-scroll" id="flowGalleryScroll"><div class="flow-gallery">'+cards+add+'</div>'+
+    (flow.busy?'<div class="flow-busy" role="status">写真を読み込んでいます…</div>':'')+'</div>';
 }
 function flowRender(){
   if(flow.phase==='editor')return;
   $('mainEditor').hidden=true;$('startFlow').hidden=false;
-  const home=flow.phase==='home';
+  const home=flow.phase==='home',photoStep=flow.phase==='photos';
+  $('startFlow').className='start-flow'+(photoStep?' photo-step':'')+(photoStep&&flow.order==='layouts'?' has-preview':'');
   $('flowNav').hidden=home;$('flowFooter').hidden=home;$('flowBack').disabled=flow.busy;
   if(home){$('flowBody').innerHTML=flowHomeHTML();return}
-  const photoStep=flow.phase==='photos',first=(flow.order==='photos'&&photoStep)||(flow.order==='layouts'&&!photoStep);
+  const first=(flow.order==='photos'&&photoStep)||(flow.order==='layouts'&&!photoStep);
   $('flowTitle').textContent=photoStep?'写真を選択':'レイアウトを選択';$('flowStep').textContent=first?'準備 1/2':'準備 2/2';
   $('flowBody').innerHTML=photoStep?flowPhotoHTML():flowLayoutHTML();
   if(flowT())flowPaintPreview();
@@ -143,7 +165,10 @@ function flowRender(){
   }
 }
 function flowRefreshKeepScroll(){
-  const y=window.scrollY||0;flowRender();if(typeof window.scrollTo==='function')window.scrollTo(0,y);
+  const y=window.scrollY||0,scroll=$('flowGalleryScroll'),galleryY=scroll?.scrollTop||0;
+  flowRender();
+  const next=$('flowGalleryScroll');if(next)next.scrollTop=galleryY;
+  if(typeof window.scrollTo==='function')window.scrollTo(0,y);
 }
 function flowBack(){
   if(flow.busy)return;
@@ -189,6 +214,125 @@ async function flowLoadFiles(files){
   if(failed)toast(failed+'枚は読み込めませんでした');
   else if(ids.length)toast(ids.length+'枚の写真を読み込みました');
 }
+
+// Long-press reordering: leave ordinary swipes native until the hold activates.
+// Touch events (non-passive move only while dragging) work with iOS WebKit;
+// mouse/pen use pointer events. No HTML5 drag-and-drop dependency.
+let flowDrag=null,flowDragBlockedUntil=0;
+const FLOW_HOLD_MS=350;
+function flowDragClickBlocked(){return Date.now()<flowDragBlockedUntil}
+function flowDragBegin(target,x,y,pointer,kind){
+  const button=target?.closest?.('[data-flow-photo]');
+  const id=button?.dataset.flowPhoto;
+  if(!button||!id||flow.phase!=='photos'||flow.busy||!flow.photos.includes(id)||flow.photos.length<2)return false;
+  if(flowDrag)flowDragFinish(false);
+  flowDrag={id,button,source:button.closest('[data-flow-card]'),pointer,kind,x,y,startX:x,startY:y,active:false,target:null,targetEl:null,ghost:null,frame:null,timer:null};
+  const d=flowDrag;
+  d.timer=setTimeout(()=>{if(flowDrag===d)flowDragActivate(d)},FLOW_HOLD_MS);
+  return true;
+}
+function flowDragActivate(d){
+  if(flowDrag!==d||flow.busy||flow.phase!=='photos'||!flow.photos.includes(d.id))return;
+  d.active=true;
+  d.source?.classList.add('is-drag-source');
+  const rect=d.button.getBoundingClientRect(),ghost=document.createElement('div');
+  ghost.className='flow-drag-ghost';ghost.setAttribute('aria-hidden','true');
+  ghost.style.width=Math.min(124,Math.max(70,rect.width))+'px';
+  ghost.style.height=Math.min(136,Math.max(72,rect.height))+'px';
+  const img=document.createElement('img');img.src=flowThumb(d.id);img.alt='';img.draggable=false;ghost.appendChild(img);
+  document.body.appendChild(ghost);d.ghost=ghost;
+  flowDragPosition(d);
+  if(typeof window.requestAnimationFrame==='function')d.frame=window.requestAnimationFrame(flowDragTick);
+}
+function flowDragPosition(d){
+  if(d.ghost){
+    d.ghost.style.left=(d.x-d.ghost.offsetWidth/2)+'px';
+    d.ghost.style.top=(d.y-d.ghost.offsetHeight/2)+'px';
+  }
+  const hit=document.elementFromPoint(d.x,d.y)?.closest('[data-flow-card]');
+  const id=hit?.dataset.flowCard;
+  const valid=id!==d.id&&flow.photos.includes(id);
+  if(d.targetEl!==hit||!valid){d.targetEl?.classList.remove('is-drop-target');d.targetEl=null;d.target=null}
+  if(valid){d.targetEl=hit;d.target=id;hit.classList.add('is-drop-target')}
+}
+function flowDragTick(){
+  const d=flowDrag;if(!d?.active)return;
+  const sc=$('flowGalleryScroll');
+  if(sc){
+    const r=sc.getBoundingClientRect(),edge=Math.min(48,r.height/3);
+    if(d.x>=r.left-16&&d.x<=r.right+16){
+      let step=0;
+      if(d.y<r.top+edge)step=-Math.min(14,Math.max(0,(r.top+edge-d.y)/3));
+      else if(d.y>r.bottom-edge)step=Math.min(14,Math.max(0,(d.y-r.bottom+edge)/3));
+      if(step){sc.scrollTop+=step;flowDragPosition(d)}
+    }
+  }
+  if(flowDrag===d)d.frame=window.requestAnimationFrame(flowDragTick);
+}
+function flowDragMove(x,y,pointer){
+  const d=flowDrag;if(!d||d.pointer!==pointer)return false;
+  d.x=x;d.y=y;
+  if(!d.active){
+    if(Math.hypot(x-d.startX,y-d.startY)>10)flowDragFinish(false);
+    return false;
+  }
+  flowDragPosition(d);return true;
+}
+function flowDragFinish(commit=true,pointer=null){
+  const d=flowDrag;if(!d||(pointer!==null&&d.pointer!==pointer))return false;
+  flowDrag=null;clearTimeout(d.timer);
+  if(d.frame!==null&&typeof window.cancelAnimationFrame==='function')window.cancelAnimationFrame(d.frame);
+  d.source?.classList.remove('is-drag-source');d.targetEl?.classList.remove('is-drop-target');d.ghost?.remove();
+  if(d.active){
+    flowDragBlockedUntil=Date.now()+450;
+    if(commit&&d.target&&flowReorderTo(d.id,d.target))flowRefreshKeepScroll();
+  }
+  return d.active;
+}
+const flowSurface=$('startFlow');
+flowSurface.addEventListener('contextmenu',e=>{if(e.target.closest('[data-flow-photo]'))e.preventDefault()});
+flowSurface.addEventListener('dragstart',e=>{if(e.target.closest('[data-flow-photo]'))e.preventDefault()});
+flowSurface.addEventListener('touchstart',e=>{
+  if(e.touches.length!==1){flowDragFinish(false);return}
+  const t=e.changedTouches[0];if(t)flowDragBegin(e.target,t.clientX,t.clientY,t.identifier,'touch');
+},{passive:true});
+document.addEventListener('touchmove',e=>{
+  if(flowDrag?.kind!=='touch')return;
+  for(const t of e.changedTouches)if(flowDragMove(t.clientX,t.clientY,t.identifier)&&e.cancelable)e.preventDefault();
+},{passive:false});
+document.addEventListener('touchend',e=>{
+  if(flowDrag?.kind!=='touch')return;
+  for(const t of e.changedTouches){
+    if(flowDrag?.pointer!==t.identifier)continue;
+    if(flowDrag.active)flowDragMove(t.clientX,t.clientY,t.identifier);
+    if(flowDragFinish(true,t.identifier)&&e.cancelable)e.preventDefault();
+  }
+},{passive:false});
+document.addEventListener('touchcancel',e=>{
+  if(flowDrag?.kind==='touch')for(const t of e.changedTouches)flowDragFinish(false,t.identifier);
+},{passive:true});
+flowSurface.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch'||e.button!==0||e.isPrimary===false)return;
+  flowDragBegin(e.target,e.clientX,e.clientY,e.pointerId,'pointer');
+});
+document.addEventListener('pointermove',e=>{
+  if(flowDrag?.kind==='pointer'&&flowDragMove(e.clientX,e.clientY,e.pointerId)&&e.cancelable)e.preventDefault();
+});
+document.addEventListener('pointerup',e=>{
+  if(flowDrag?.kind!=='pointer'||flowDrag.pointer!==e.pointerId)return;
+  if(flowDrag.active)flowDragMove(e.clientX,e.clientY,e.pointerId);
+  if(flowDragFinish(true,e.pointerId)&&e.cancelable)e.preventDefault();
+});
+document.addEventListener('pointercancel',e=>{if(flowDrag?.kind==='pointer')flowDragFinish(false,e.pointerId)});
+window.addEventListener('blur',()=>flowDragFinish(false));
+flowSurface.addEventListener('keydown',e=>{
+  const id=e.target.closest('[data-flow-photo]')?.dataset.flowPhoto;
+  if(!id||!flow.photos.includes(id))return;
+  const dir=e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:e.key==='ArrowRight'||e.key==='ArrowDown'?1:0;
+  if(!dir)return;
+  e.preventDefault();
+  if(flowReorder(id,dir)){flowRefreshKeepScroll();document.querySelector('[data-flow-photo="'+id+'"]')?.focus()}
+});
 $('flowFile').addEventListener('change',e=>{const files=Array.from(e.target.files);e.target.value='';flowLoadFiles(files)});
 $('startFlow').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||b.disabled||flow.busy)return;const ds=b.dataset;
@@ -197,10 +341,9 @@ $('startFlow').addEventListener('click',e=>{
   if(ds.flowCat){flow.category=ds.flowCat;flowRefreshKeepScroll();return}
   if(ds.flowTemplate){flowChooseTemplate(ds.flowTemplate);flowRefreshKeepScroll();return}
   if(ds.flowImport){$('flowFile').click();return}
-  if(ds.flowPhoto){if(flowTogglePhoto(ds.flowPhoto))flowRefreshKeepScroll();return}
+  if(ds.flowRemove){if(flowRemovePhoto(ds.flowRemove))flowRefreshKeepScroll();return}
+  if(ds.flowPhoto){if(flowDragClickBlocked(ds.flowPhoto))return;if(flowTogglePhoto(ds.flowPhoto))flowRefreshKeepScroll();return}
   if(ds.flowBg){flowToggleBackground(ds.flowBg);flowRefreshKeepScroll();return}
-  if(ds.flowClearBg){flow.bg=null;flowRefreshKeepScroll();return}
-  if(ds.flowMove){if(flowReorder(ds.flowMove,Number(ds.flowDir)))flowRefreshKeepScroll();return}
 });
 $('startFlow').addEventListener('change',e=>{
   const t=e.target;
