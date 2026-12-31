@@ -1,9 +1,9 @@
-# YUKIN PHOTO LAYOUT 1.4.8
+# YUKIN PHOTO LAYOUT 1.4.9
 
 写真家向けのテンプレートベースのフォトレイアウト PWA。旧アプリ YUKIN PHOTO FRAME とは独立したアプリです。
 
 ## 設置
-1. ZIPを展開し、index.html・style.css・app.js・start.js・templates.js・sw.js・manifest.webmanifest・アイコンを**同じディレクトリ構成のまま**PHOTO LAYOUT用のGitHubリポジトリへ。
+1. ZIPを展開し、index.html・style.css・app.js・start.js・templates.js・sw.js・manifest.webmanifest・アイコン・fonts/を**同じディレクトリ構成のまま**PHOTO LAYOUT用のGitHubリポジトリへ。
 2. GitHub Pagesで公開する（既存PHOTO FRAMEのリポジトリを上書きしない）。
 3. iPhoneのSafariでそのURLを開き、共有メニューから「ホーム画面に追加」。
 4. 初回オンライン起動でPWAのファイルをキャッシュ。写真は各セッションで読み込む。
@@ -18,6 +18,13 @@
 - 全画面テキスト編集（初期0個）、複数テキスト、縦書き、フォント、回転、影、色、透明度、行間、文字間隔
 - 全画面サイン編集（内蔵・独自画像）・レイヤー表示・取り消し・やり直し・プリセット・JSONバックアップ
 - JPEG / PNG、長辺1920・3840・7680px・オリジナル、または1・5・10・20MB・オリジナルの容量指定
+
+## 1.4.9 — 写真内テキストの日本語フォント6書体追加
+- フォトフレーム v3.11.32 と共通のキー・ファイルを使用。アームド・レモン（armedlemon）、あんずもじ2020（anzu2020）、ふい字（huiji）は再配布を避けるため、同梱せず正規入手したファイルを「日本語フォント登録」または全画面テキストの書体設定から登録する。登録データは端末内IndexedDB（yukin-local-fonts / fonts）に保存。既存の9書体は維持。登録済み行は隠れ、全12書体の登録後に登録メニューも隠れる。同じオリジン・ストレージを共有できる場合のみFRAMEの登録データを共用できる。
+- 正風毛筆 ExtraLight（200）、Regular（400）、Bold（700）はMasaFont v2.1の公式未改変WOFF2とOFLライセンスを同梱（fonts/、計約21.2MB）。PWAキャッシュ対象・使用時のみフォントをロード。プレビューと保存で同一の書体を使用し、保存時にロード完了を待機。新規の端末登録書体を未登録のまま使用した場合は保存前に登録を求める。プリセットやバックアップにフォントファイルそのものは含めない。
+- 追加フォントの出典・OFL著作権表記・全文を「フォントライセンス」に追記。従来のフォントは変更なし。
+- 更新時はZIP内の7つのルートファイルに加え、fonts/内の4ファイルを同じ階層でアップロード。既存fonts/は削除不要。Service Workerを1.4.9に更新。
+- JS構文、実フォントのCanvas描画と3書体の描画差、プレビューと書き出しのピクセル一致、端末内登録・復元（模擬）、既存全回帰テストに合格。iPhone実機未確認。
 
 ## 1.4.8 — サイン選択枠とサイズ拡張
 - 全画面サイン編集で選択中のサイン枠を破線から写真内テキストと同じ実線に変更。色・太さは従来通り。内蔵サインと読み込んだサイン画像の両方に適用する。写真コマの選択枠は変更せず、通常プレビュー・書き出しに編集用の選択枠は描画しない。
@@ -583,5 +590,111 @@ COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING 
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+MasaFont (正風毛筆) version 2.1
+Source: https://github.com/max32002/masafont/tree/2.1
+Upstream copyright (font name record 0): KouzanAoyagi / 青柳衡山
+
+Copyright (c) 2020, Chun yu Yao (<URL|email>),
+with Reserved Font Name KouzanBrushFontGyousyo.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+追加フォント（端末内登録・フォントファイルの同梱なし）
+アームド・レモン： https://vector.co.jp/soft/dl/data/writing/se334877.html
+あんずもじ2020： https://apricot.ciao.jp/site3-7.html
+ふい字： https://vector.co.jp/soft/dl/data/writing/se337659.html
+正規配布元で入手したファイルを、各利用規約に従い端末内で登録してください。フォントファイルを第三者へ配布しないでください。作品公開時の条件も各規約を確認してください。
+
 
 ```

@@ -362,3 +362,8 @@ html:has(#flowFullDialog:not([hidden])),html:has(#fullDialog:not([hidden])){over
 #fontLicensePanel>summary::before{content:"▶";font-size:11px;line-height:1;color:currentColor;flex:0 0 auto}
 #fontLicensePanel[open]>summary::before{transform:rotate(90deg)}
 #fontLicenseText{box-sizing:border-box;min-width:0;max-width:100%;margin:8px 0;color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;-webkit-user-select:text;user-select:text}
+
+/* MasaFont 2.1 — original OFL 1.1 files; lazy-load when used. */
+@font-face{font-family:YFmasaextralight;src:url("./fonts/MasaFont-ExtraLight.woff2") format("woff2");font-weight:200;font-style:normal;font-display:swap}
+@font-face{font-family:YFmasaregular;src:url("./fonts/MasaFont-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:YFmasabold;src:url("./fonts/MasaFont-Bold.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}

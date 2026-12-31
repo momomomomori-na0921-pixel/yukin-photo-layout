@@ -1,5 +1,5 @@
-const CACHE='yukin-layout-1.4.8';
-const APP=['./','./index.html','./style.css?v=1.4.8','./app.js?v=1.4.8','./start.js?v=1.4.8','./templates.js?v=1.4.8','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='yukin-layout-1.4.9';
+const APP=['./','./index.html','./style.css?v=1.4.9','./app.js?v=1.4.9','./start.js?v=1.4.9','./templates.js?v=1.4.9','./manifest.webmanifest','./icon-192.png','./icon-512.png','./fonts/MasaFont-ExtraLight.woff2','./fonts/MasaFont-Regular.woff2','./fonts/MasaFont-Bold.woff2','./fonts/MasaFont-OFL.txt'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(APP.map(path=>new Request(new URL(path,self.location.href),{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('yukin-layout-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;e.respondWith(caches.open(CACHE).then(c=>c.match(e.request).then(cached=>cached||fetch(e.request).catch(()=>e.request.mode==='navigate'?c.match('./index.html'):Response.error()))))});
