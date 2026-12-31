@@ -109,6 +109,28 @@ function flowSetScrollLock(fixed){
   document.documentElement?.classList.toggle('flow-preparing',fixed);
   if(fixed&&typeof window.scrollTo==='function')window.scrollTo(0,0);
 }
+// Match PHOTO FRAME: collapse once per editing session and keep the compact
+// heading in the sticky preview. Preserve the original action button nodes.
+function resetMainHeading(){
+  $('mainHeading').appendChild($('headingActions'));
+  $('mainHeading').hidden=false;$('miniHeading').hidden=true;
+}
+function compactMainHeading(){
+  const main=$('mainEditor'),heading=$('mainHeading'),mini=$('miniHeading');
+  if(main.hidden||heading.hidden||window.scrollY<=0)return false;
+  // In landscape the settings have their own scroll region; do not collapse.
+  if(window.matchMedia?.('(orientation: landscape) and (max-height: 600px)').matches)return false;
+  if(heading.getBoundingClientRect().bottom>0)return false;
+  const workspace=$('mainWorkspace'),before=workspace.getBoundingClientRect().top;
+  $('miniHeadingActions').appendChild($('headingActions'));mini.hidden=false;heading.hidden=true;
+  // Compensate for the removed heading's complete layout height, including margin,
+  // rather than jumping content when the compact heading replaces it.
+  const after=workspace.getBoundingClientRect().top;
+  window.scrollTo(0,Math.max(0,window.scrollY+after-before));
+  return true;
+}
+window.addEventListener('scroll',compactMainHeading,{passive:true});
+
 function flowScrollTop(){
   const scroll=$('flowGalleryScroll')||$('flowLayoutScroll');
   if(scroll)scroll.scrollTop=0;
@@ -393,7 +415,7 @@ function flowFinish(){
   flowOwned.clear();flowResetHistory();state=d;selectedSlot=0;selectedText=0;chosenPhoto=null;history=[];historyIndex=-1;
   filter='auto';category='ALL';expanded=true;$('countFilter').value='auto';
   mainPreviewPan=[0,0];$('zoom').value=100;checkpoint();
-  flow.phase='editor';flowSetScrollLock(false);flowObserveStages();$('startFlow').hidden=true;$('mainEditor').hidden=false;
+  flow.phase='editor';flowSetScrollLock(false);flowObserveStages();$('startFlow').hidden=true;$('mainEditor').hidden=false;resetMainHeading();
   $('photosPanel').open=false;$('layoutPanel').open=false;refresh();flowScrollTop();
   return true;
 }
