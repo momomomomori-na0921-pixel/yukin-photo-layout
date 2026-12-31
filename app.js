@@ -5,6 +5,71 @@ const imageStore=new Map();let state, selectedSlot=0, selectedText=0, filter='al
 let mainPreviewPan=[0,0];
 const fonts=[["system-ui","スタンダード"],["hira2","ヒラギノ角ゴ W2"],["Hiragino Sans","ヒラギノ角ゴ"],["hira6","ヒラギノ角ゴ W6"],["hira8","ヒラギノ角ゴ W8"],["hm3","ヒラギノ明朝 W3"],["Hiragino Mincho ProN","ヒラギノ明朝"],["hm6","ヒラギノ明朝 W6"],["Yu Mincho","游明朝"],["serif","明朝・セリフ"],["kozr","小塚ゴシック Regular"],["kozm","小塚ゴシック Medium"],["a1","A1明朝"],["toppan","凸版文久明朝"],["mono","タイプライター"],["korota","コロた Light"],["tesology","テソロジー"],["gunyari","ぐにゃりフォント"],["kakinaguri","かきなぐり"],["ume","うめぼし雑メモ"],["mochiy","Mochiy Pop One"],["yusei","Yusei Magic"],["zenk","Zen Kurenaido"],["wdxl","WDXL Lubrifont JPN"],["YFabril","Abril Fatface"],["adobe","Adobe Gothic Bold"],["YFbangers","Bangers"],["YFbebas","Bebas Neue"],["YFboogaloo","Boogaloo"],["YFcoiny","Coiny"],["YFdseg","DSEG14 Modern"],["YFjersey","Jersey 20 Charted"],["mont","Montserrat"],["monti","Montserrat Italic"],["montlight","Montserrat Light"],["openi","Open Sans Italic"],["YFreenie","Reenie Beanie"],["rob","Roboto"],["robi","Roboto Italic"],["roblight","Roboto Light"],["YFschoolbell","Schoolbell"],["YFshadows","Shadows Into Light"],["YFshadows2","Shadows Into Light Two"],["YFzeyada","Zeyada"]];
 const frameFontFaces={"system-ui":["600","system-ui"],"hira2":["200","\"Hiragino Sans\",sans-serif"],"hira6":["600","\"Hiragino Sans\",sans-serif"],"hira8":["800","\"Hiragino Sans\",sans-serif"],"hm3":["300","\"Hiragino Mincho ProN\",serif"],"hm6":["600","\"Hiragino Mincho ProN\",serif"],"kozr":["400","\"Kozuka Gothic Pr6N\",\"KozGoPr6N-Regular\",sans-serif"],"kozm":["500","\"Kozuka Gothic Pr6N\",\"KozGoPr6N-Medium\",sans-serif"],"a1":["700","\"A-OTF A1 Mincho Std\",serif"],"toppan":["400","\"Toppan Bunkyu Mincho\",serif"],"mono":["400","monospace"],"adobe":["700","\"Adobe Gothic Std\",sans-serif"],"mont":["400","Montserrat,sans-serif"],"monti":["italic 400","Montserrat,sans-serif"],"montlight":["200","Montserrat,sans-serif"],"openi":["italic 400","\"Open Sans\",sans-serif"],"rob":["400","Roboto,sans-serif"],"robi":["italic 400","Roboto,sans-serif"],"roblight":["200","Roboto,sans-serif"],"korota":["400","YFkorota,sans-serif"],"tesology":["400","YFtesology,sans-serif"],"gunyari":["400","YFgunyari,sans-serif"],"kakinaguri":["400","YFkakinaguri,sans-serif"],"ume":["400","YFume,sans-serif"],"mochiy":["400","YFmochiy,sans-serif"],"yusei":["400","YFyusei,sans-serif"],"zenk":["400","YFzenk,sans-serif"],"wdxl":["400","YFwdxl,sans-serif"]};
+const LOCAL_FONT_NAMES=new Map(fonts.filter(([k])=>['korota','tesology','gunyari','kakinaguri','ume','mochiy','yusei','zenk','wdxl'].includes(k)));
+const localFontFaces=new Map(),localFontRows=new Map();
+let fontRegistrationKey=null,localFontReady=Promise.resolve();
+function fontOptions(){return fonts.map(([k,n])=>[k,n+(LOCAL_FONT_NAMES.has(k)&&!localFontFaces.has(k)?'（未登録）':'')])}
+function redrawFonts(){
+  requestDraw();if($('editor').open&&editorMode==='text'&&editorTool==='font')renderEditorControls();
+  if($('mainEditor').hidden&&typeof flowPaintPreview==='function')flowPaintPreview();
+}
+function fontDB(){
+  return new Promise((resolve,reject)=>{
+    if(typeof indexedDB==='undefined'){reject(Error('IndexedDB unavailable'));return}
+    const req=indexedDB.open('yukin-local-fonts',1);
+    req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('fonts'))req.result.createObjectStore('fonts')};
+    req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('font DB blocked'));
+  });
+}
+async function readLocalFonts(){
+  const db=await fontDB();try{
+    return await new Promise((resolve,reject)=>{
+      const found=new Map(),tx=db.transaction('fonts','readonly'),store=tx.objectStore('fonts');
+      for(const k of LOCAL_FONT_NAMES.keys()){const req=store.get(k);req.onsuccess=()=>{if(req.result)found.set(k,req.result)}}
+      tx.oncomplete=()=>resolve(found);tx.onerror=tx.onabort=()=>reject(tx.error);
+    });
+  }finally{db.close()}
+}
+async function persistLocalFont(key,bytes){
+  const db=await fontDB();try{await new Promise((resolve,reject)=>{const tx=db.transaction('fonts','readwrite');tx.objectStore('fonts').put(bytes,key);tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error)})}finally{db.close()}
+}
+function refreshLocalFontRows(){
+  for(const [k,row] of localFontRows)row.hidden=localFontFaces.has(k);
+  $('localFontsPanel').hidden=localFontFaces.size===LOCAL_FONT_NAMES.size;
+}
+async function installLocalFont(k,bytes){
+  if(!LOCAL_FONT_NAMES.has(k))return;
+  const face=await new FontFace('YF'+k,bytes).load();
+  const old=localFontFaces.get(k);if(old)document.fonts.delete(old);
+  document.fonts.add(face);localFontFaces.set(k,face);
+  refreshLocalFontRows();redrawFonts();
+}
+async function registerLocalFont(k,file){
+  if(!file||!LOCAL_FONT_NAMES.has(k))return;
+  try{await localFontReady;const bytes=await file.arrayBuffer();await installLocalFont(k,bytes);
+    try{await persistLocalFont(k,bytes);toast('フォントを登録しました')}catch{toast('この起動中のみ利用できます。端末への保存に失敗しました。')}
+  }catch{toast('フォントを登録できませんでした')}
+}
+function initLocalFonts(){
+  if(typeof FontFace==='undefined'||typeof indexedDB==='undefined')return;
+  const box=$('localFontsRows');
+  for(const [k,name] of LOCAL_FONT_NAMES){
+    const row=document.createElement('div'),label=document.createElement('label'),input=document.createElement('input');
+    label.textContent=name;input.type='file';input.accept='.otf,.ttf,.woff,.woff2';input.id='localFont-'+k;label.htmlFor=input.id;
+    input.onchange=e=>{const f=e.target.files[0];e.target.value='';registerLocalFont(k,f)};
+    row.appendChild(label);row.appendChild(input);box.appendChild(row);localFontRows.set(k,row);
+  }
+  refreshLocalFontRows();
+  localFontReady=readLocalFonts().then(data=>Promise.allSettled([...data].map(([k,b])=>installLocalFont(k,b)))).catch(()=>{});
+}
+function preloadEmbeddedFonts(){
+  const names=['bebas','jersey','zeyada','shadows','reenie','bangers','dseg','abril','boogaloo','coiny','schoolbell','shadows2'];
+  return Promise.allSettled(names.map(k=>document.fonts.load('400 20px "YF'+k+'"','A1'))).then(redrawFonts);
+}
+async function ensureTextFonts(project){
+  await localFontReady;await document.fonts.ready;
+  await Promise.allSettled(project.texts.filter(t=>t.text&&t.visible).map(t=>document.fonts.load(fontCSS(t,20),t.text+' A1')));
+}
 const cropDefaults=()=>({zoom:1,px:0,py:0,angle:0,flipX:false,flipY:false,opacity:100,visible:true});
 const textDefaults=()=>({id:uid(),text:'',x:50,y:50,size:5,rotation:0,font:'YFreenie',color:'#ffffff',opacity:100,weight:'400',align:'center',vertical:false,lineHeight:125,spacing:0,shadow:false,shadowColor:'auto',shadowBlur:10,shadowOpacity:60,shadowDistance:5,visible:true});
 function cleanTexts(list){return (Array.isArray(list)?list:[]).filter(t=>t&&typeof t.text==='string'&&t.text.trim()).map(t=>({...textDefaults(),...t}))}
@@ -23,7 +88,33 @@ function signatureDefaults(photo=BUILTIN_SIGN){return {photo,position:'br',x:50,
 function signaturePreset(s){return s?.photo===BUILTIN_SIGN?{...signatureDefaults(),...clone(s)}:null}
 function signatureImage(s=state.signature){return s?.photo===BUILTIN_SIGN?builtinSignImage:imageStore.get(s?.photo)?.img}
 
-function base(){return {template:'t10',ratio:'4:5',customW:4,customH:5,photos:[],slots:[],free:false,outer:0,gap:0,border:0,borderColor:'#ffffff',background:{mode:'color',color:'#ffffff',image:null,blur:0,brightness:100,saturation:100,overlay:0,overlayColor:'#ffffff',...cropDefaults()},texts:[],signature:null,format:'jpeg',resolution:4000,quality:96}}
+function base(){return {template:'t10',ratio:'4:5',customW:4,customH:5,photos:[],slots:[],free:false,outer:0,gap:0,border:0,borderColor:'#ffffff',background:{mode:'color',color:'#ffffff',image:null,blur:0,brightness:100,saturation:100,overlay:0,overlayColor:'#ffffff',...cropDefaults()},texts:[],signature:null,format:'jpeg',outputMode:'pixel',resolution:3840,mbLimit:'original',quality:100}}
+const OUTPUT_PIXELS=[1920,3840,7680];
+function normalizeOutputSettings(project){
+  project.outputMode=project.outputMode==='mb'?'mb':'pixel';
+  project.format=project.format==='png'?'png':'jpeg';
+  if(project.resolution!=='original'){
+    const r=Number(project.resolution)||3840;
+    project.resolution=OUTPUT_PIXELS.reduce((a,b)=>Math.abs(a-r)<=Math.abs(b-r)?a:b);
+  }
+  project.mbLimit=['1','5','10','20','original'].includes(String(project.mbLimit))?String(project.mbLimit):'original';
+  project.quality=100;return project;
+}
+function originalOutputLong(project){
+  // Use the longest source side among visible placed images and photo background.
+  const ids=project.slots.filter(s=>s.visible&&s.photo).map(s=>s.photo);
+  if(project.background.mode==='photo'&&project.background.visible!==false&&project.background.image)ids.push(project.background.image);
+  let long=0;
+  for(const id of new Set(ids)){const it=imageStore.get(id);if(it)long=Math.max(long,it.sourceWidth||it.img?.naturalWidth||it.img?.width||0,it.sourceHeight||it.img?.naturalHeight||it.img?.height||0)}
+  return long||3840;
+}
+function outputLong(project){return project.outputMode==='mb'||project.resolution==='original'?originalOutputLong(project):Number(project.resolution)||3840}
+function renderOutputSettings(){
+  const mb=state.outputMode==='mb';
+  $('pixelMode').setAttribute('aria-pressed',String(!mb));$('mbMode').setAttribute('aria-pressed',String(mb));
+  $('pixelOptions').hidden=mb;$('mbOptions').hidden=!mb;
+  $('format').value=state.format;$('resolution').value=String(state.resolution);$('mbLimit').value=String(state.mbLimit);
+}
 function slotsFor(t,picks,old=[]){return t.rects.map((r,i)=>({id:uid(),x:r[0],y:r[1],w:r[2],h:r[3],initialRect:{x:r[0],y:r[1],w:r[2],h:r[3]},photo:old[i]?.photo||picks[i]||null,shape:templateShape(t,i),frame:i===t.rects.length-1?t.decorLast||'none':'none',rotation:0,free:!!t.free,...cropDefaults()}))}
 function fillSlots(t,keep=false){const old=keep?state.slots||[]:[];state.template=t.id;state.free=!!t.free;state.slots=slotsFor(t,state.photos,old);state.border=t.border||0;selectedSlot=0;}
 state=base();fillSlots(TEMPLATES.find(t=>t.id===state.template));checkpoint();
@@ -78,7 +169,7 @@ function drawSignature(ctx,w,h,source=undefined){const s=state.signature,img=s&&
   let mode=s.color||'original';if(mode==='auto')mode=signLuminance(ctx,r,w,h)>140?'black':'white';const ink=tintedSign(img,mode);
   ctx.save();ctx.globalAlpha=s.opacity/100;ctx.translate(r.x,r.y);ctx.rotate(s.rotation*Math.PI/180);ctx.drawImage(ink,-r.w/2,-r.h/2,r.w,r.h);ctx.restore()
 }
-function drawSelection(ctx,w,h,mode){ctx.save();ctx.strokeStyle='#8bd5ed';ctx.lineWidth=Math.max(2,Math.min(w,h)/250);ctx.setLineDash([Math.min(w,h)/85,Math.min(w,h)/130]);if(mode==='photo'){let s=state.slots[selectedSlot];if(s&&s.visible){let r=slotRect(s,w,h);ctx.translate(r.x+r.w/2,r.y+r.h/2);ctx.rotate(s.rotation*Math.PI/180);shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.stroke()}}else if(mode==='text'){let t=state.texts[selectedText];if(t?.visible&&t.text){let m=textMetrics(ctx,t,w,h);ctx.translate(t.x*w/100,t.y*h/100);ctx.rotate(t.rotation*Math.PI/180);ctx.strokeRect(-m.width/2-6,-m.height/2-6,m.width+12,m.height+12)}}else if(mode==='sign'){const s=state.signature,r=signatureRect(s,signatureImage(s),w,h);if(s?.visible&&r){ctx.translate(r.x,r.y);ctx.rotate(s.rotation*Math.PI/180);ctx.strokeRect(-r.w/2-4,-r.h/2-4,r.w+8,r.h+8)}}ctx.restore()}
+function drawSelection(ctx,w,h,mode){ctx.save();ctx.strokeStyle='#8bd5ed';ctx.lineWidth=Math.max(2,Math.min(w,h)/250);ctx.setLineDash(mode==='text'?[]:[Math.min(w,h)/85,Math.min(w,h)/130]);if(mode==='photo'){let s=state.slots[selectedSlot];if(s&&s.visible){let r=slotRect(s,w,h);ctx.translate(r.x+r.w/2,r.y+r.h/2);ctx.rotate(s.rotation*Math.PI/180);shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.stroke()}}else if(mode==='text'){let t=state.texts[selectedText];if(t?.visible&&t.text){let m=textMetrics(ctx,t,w,h);ctx.translate(t.x*w/100,t.y*h/100);ctx.rotate(t.rotation*Math.PI/180);ctx.strokeRect(-m.width/2-6,-m.height/2-6,m.width+12,m.height+12)}}else if(mode==='sign'){const s=state.signature,r=signatureRect(s,signatureImage(s),w,h);if(s?.visible&&r){ctx.translate(r.x,r.y);ctx.rotate(s.rotation*Math.PI/180);ctx.strokeRect(-r.w/2-4,-r.h/2-4,r.w+8,r.h+8)}}ctx.restore()}
 function paint(canvas,long,preview=false,mode=null){let [w,h]=dims(long);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}let ctx=canvas.getContext('2d',{alpha:false});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';drawBackground(ctx,w,h);state.slots.forEach((s,i)=>drawSlot(ctx,s,i,w,h,preview));state.texts.forEach(t=>drawText(ctx,t,w,h));drawSignature(ctx,w,h);if(mode)drawSelection(ctx,w,h,mode)}
 // Preview images are intentionally bounded; original files are decoded one at a
 // time for export only, so export pixels do not depend on preview resolution.
@@ -162,7 +253,7 @@ function drawAll(){
   if($('editor').open){paint($('editCanvas'),1200,true,editorMode);applyEditorPreviewView()}
   else if($('fullDialog').open){paint($('fullCanvas'),1600,false);applyFullPreviewView()}
   else{paint($('preview'),1000,true);applyMainPreviewView()}
-  let [w,h]=dims(state.resolution);$('info').textContent=(state.ratio==='custom'?state.customW+':'+state.customH:state.ratio)+' · '+w+' × '+h+' px';$('fillInfo').textContent=state.slots.filter(s=>s.photo&&s.visible).length+' / '+state.slots.length+' コマ';$('zoomReset').textContent=$('zoom').value+'%';$('editorZoomReset').textContent=editZoom+'%';$('fullZoomReset').textContent=Math.round(fullZoom)+'%';
+  let [w,h]=dims(outputLong(state));$('info').textContent=(state.ratio==='custom'?state.customW+':'+state.customH:state.ratio)+' · '+w+' × '+h+' px'+(state.outputMode==='mb'&&state.mbLimit!=='original'?' 以下':'');$('fillInfo').textContent=state.slots.filter(s=>s.photo&&s.visible).length+' / '+state.slots.length+' コマ';$('zoomReset').textContent=$('zoom').value+'%';$('editorZoomReset').textContent=editZoom+'%';$('fullZoomReset').textContent=Math.round(fullZoom)+'%';
 }
 // Existing BASIC designs are preferred; for one photo or counts beyond the
 // catalog, generate a full-bleed equal-cell grid without changing template IDs.
@@ -310,9 +401,8 @@ function color(path,label){return '<div class="control-inline"><label>'+label+'<
 function check(path,label){return '<label class="check"><input type="checkbox" data-path="'+path+'" '+(at(path)?'checked':'')+'>'+label+'</label>'}
 function action(id,label){return '<button data-action="'+id+'">'+label+'</button>'}
 function imageChoices(){return [['','未選択'],...editorPhotoPool().map((p,i)=>[p,'写真 '+(i+1)])]}
-function renderSettings(){$('spacingControls').innerHTML=slider('outer','外側余白',0,20,.1,'%',0)+slider('gap','写真間の余白',0,10,.1,'%',0)+slider('border','写真枠線',0,5,.1,'%',0)+color('borderColor','枠線色');$('bgControls').innerHTML=selectControl('background.mode','背景',[['color','単色'],['photo','写真']])+color('background.color','背景色')+(state.background.mode==='photo'?selectControl('background.image','背景写真',imageChoices())+'<button data-action="bgAdd">別の背景写真を選択</button>'+slider('background.zoom','拡大',1,5,.01,'倍',1)+slider('background.px','左右位置',-100,100,1,'%',0)+slider('background.py','上下位置',-100,100,1,'%',0)+slider('background.angle','回転',-180,180,1,'°',0)+slider('background.blur','ぼかし',0,100,1,'%',0)+slider('background.brightness','明るさ',0,200,1,'%',100)+slider('background.saturation','彩度',0,200,1,'%',100)+slider('background.opacity','透明度',0,100,1,'%',100)+color('background.overlayColor','オーバーレイ色')+slider('background.overlay','オーバーレイ濃度',0,100,1,'%',0):'');$('qualityControl').innerHTML=state.format!=='png'?slider('quality','画質',50,100,1,'%',96):'';renderLayers()}
-function renderLayers(){let l=[];if(state.signature)l.push(['signature','サイン',state.signature.visible]);[...state.texts].reverse().forEach((t,i)=>l.push(['texts.'+(state.texts.length-1-i),t.text||'テキスト '+(state.texts.length-i),t.visible]));[...state.slots].reverse().forEach((s,i)=>l.push(['slots.'+(state.slots.length-1-i),'写真コマ '+(state.slots.length-i),s.visible]));l.push(['background','背景',state.background.visible]);$('layers').innerHTML=l.map(([p,n,v])=>'<div class="layer"><span>'+esc(n)+'</span><button data-layer="'+p+'" aria-pressed="'+v+'">'+(v?'表示':'非表示')+'</button>'+(p.startsWith('slots.')||p.startsWith('texts.')?'<button data-move-layer="'+p+'" data-dir="1">↑</button><button data-move-layer="'+p+'" data-dir="-1">↓</button>':'')+'</div>').join('')}
-function refresh(){selectedSlot=clamp(selectedSlot,0,Math.max(0,state.slots.length-1));selectedText=clamp(selectedText,0,Math.max(0,state.texts.length-1));$('ratio').value=state.ratio;$('customRatio').hidden=state.ratio!=='custom';$('customW').value=state.customW;$('customH').value=state.customH;$('format').value=state.format;$('resolution').value=state.resolution;renderThumbs();renderTemplates();renderSettings();renderPresets();if($('editor').open)renderEditor();updateHistory();drawAll()}
+function renderSettings(){$('spacingControls').innerHTML=slider('outer','外側余白',0,20,.1,'%',0)+slider('gap','写真間の余白',0,10,.1,'%',0)+slider('border','写真枠線',0,5,.1,'%',0)+color('borderColor','枠線色');$('bgControls').innerHTML=selectControl('background.mode','背景',[['color','単色'],['photo','写真']])+color('background.color','背景色')+(state.background.mode==='photo'?selectControl('background.image','背景写真',imageChoices())+'<button data-action="bgAdd">別の背景写真を選択</button>'+slider('background.zoom','拡大',1,5,.01,'倍',1)+slider('background.px','左右位置',-100,100,1,'%',0)+slider('background.py','上下位置',-100,100,1,'%',0)+slider('background.angle','回転',-180,180,1,'°',0)+slider('background.blur','ぼかし',0,100,1,'%',0)+slider('background.brightness','明るさ',0,200,1,'%',100)+slider('background.saturation','彩度',0,200,1,'%',100)+slider('background.opacity','透明度',0,100,1,'%',100)+color('background.overlayColor','オーバーレイ色')+slider('background.overlay','オーバーレイ濃度',0,100,1,'%',0):'');renderOutputSettings()}
+function refresh(){selectedSlot=clamp(selectedSlot,0,Math.max(0,state.slots.length-1));selectedText=clamp(selectedText,0,Math.max(0,state.texts.length-1));$('ratio').value=state.ratio;$('customRatio').hidden=state.ratio!=='custom';$('customW').value=state.customW;$('customH').value=state.customH;renderThumbs();renderTemplates();renderSettings();renderPresets();if($('editor').open)renderEditor();updateHistory();drawAll()}
 function moveLayer(path,dir){let [arr,ii]=path.split('.'),i=+ii,a=state[arr],to=i+dir;if(to<0||to>=a.length)return;mutate(()=>{[a[i],a[to]]=[a[to],a[i]];if(arr==='slots')selectedSlot=to;else selectedText=to})}
 function doAction(id){let s=state.slots[selectedSlot];if(id==='replace'){if(s&&!loading&&$('editor').open)$('replaceFile').click()}else if(id==='bgAdd')$('bgFile').click();else if(id==='swap'){if(!s)return;let n=prompt('入れ替えるコマ番号 (1〜'+state.slots.length+')',String(Math.min(state.slots.length,selectedSlot+2)));if(n===null)return;let i=Number(n)-1;if(Number.isInteger(i)&&i>=0&&i<state.slots.length)mutate(()=>{[s.photo,state.slots[i].photo]=[state.slots[i].photo,s.photo]})}else if(id==='slotUp'||id==='slotDown')moveLayer('slots.'+selectedSlot,id==='slotUp'?1:-1);else if(id==='slotDelete'){if(state.slots.length<=1){toast('コマは1つ以上必要です');return}mutate(()=>{state.photoPool=editorPhotoPool();state.slots.splice(selectedSlot,1);rememberEditorPhotos()})}else if(id==='signBuiltin'){if(loading||editorMode!=='sign')return;ensureBuiltinSign();mutate(()=>state.signature={...signatureDefaults(),...state.signature,photo:BUILTIN_SIGN,color:'auto',visible:true})}else if(id==='signImport'){if(!loading&&editorMode==='sign')$('signFile').click()}else if(id==='textWhite'||id==='textBlack'){if(editorMode==='text'&&state.texts[selectedText])mutate(()=>state.texts[selectedText].color=id==='textWhite'?'#ffffff':'#000000')}else if(id==='signRemove')mutate(()=>state.signature=null)}
 async function loadFile(f){let url=URL.createObjectURL(f),img=new Image();img.src=url;try{await img.decode();let id=uid(),working=workingImage(img);imageStore.set(id,{...working,url,name:f.name,file:f});if(working.reduced)img.removeAttribute('src');return id}catch(e){img.removeAttribute('src');URL.revokeObjectURL(url);throw e}}
@@ -383,7 +473,7 @@ function renderEditorControls(){
   if(editorMode==='text'&&obj){
     switch(editorTool){
       case'input':html='<textarea id="editorTextValue" data-editor-text="'+esc(obj.id)+'" rows="2" placeholder="テキストを入力" aria-label="テキスト入力">'+esc(obj.text)+'</textarea>';break;
-      case'font':html=selectControl(p+'font','書体',fonts)+selectControl(p+'vertical','文字方向',[['false','横書き'],['true','縦書き']]);break;
+      case'font':html=selectControl(p+'vertical','文字方向',[['false','横書き'],['true','縦書き']])+selectControl(p+'font','書体',fontOptions())+(LOCAL_FONT_NAMES.has(obj.font)&&!localFontFaces.has(obj.font)?'<button data-action="registerEditorFont">選択したフォントを登録</button>':'');break;
       case'color':html='<div class="row">'+action('textWhite','白')+action('textBlack','黒')+color(p+'color','色')+'</div>'+slider(p+'opacity','透明度',0,100,1,'%',100);break;
       case'size':html=slider(p+'size','文字サイズ',.1,Math.max(30,obj.size),.1,'%',5);break;
       case'position':html=slider(p+'x','左右位置',-20,120,.1,'%',50)+slider(p+'y','上下位置',-20,120,.1,'%',50)+slider(p+'rotation','回転角度',-180,180,1,'°',0);break;
@@ -696,12 +786,67 @@ $('thumbs').addEventListener('click',e=>{
 const storeKey='yukin-layout-presets-v1';function getPresets(){try{return JSON.parse(localStorage.getItem(storeKey)||'[]')}catch{return []}}function putPresets(p){try{localStorage.setItem(storeKey,JSON.stringify(p));return true}catch{toast('プリセットを保存できませんでした');return false}}
 function presetData(){let s=clone(state);s.photos=[];delete s.photoPool;delete s.photoOrder;delete s.preparedLayout;delete s.bgRestore;s.slots.forEach(t=>t.photo=null);s.background.image=null;s.signature=signaturePreset(s.signature);s.texts=cleanTexts(s.texts);return s}
 function renderPresets(){let ps=getPresets();$('presets').innerHTML=ps.length?ps.map((p,i)=>'<div class="layer"><span>'+esc(p.name)+'</span><button data-preset="'+i+'">適用</button><button data-preset-del="'+i+'">削除</button></div>').join(''):'<small>保存したプリセットはありません</small>'}
-function loadPreset(i){let p=getPresets()[i];if(!p)return;mutate(()=>{let photos=placedPhotos(),pool=editorPhotoPool(),order=photoOrderFor(photos,pool),prepared=state.preparedLayout,sign=state.signature,bg=state.background.image;state={...base(),...clone(p.data),photos,photoPool:pool,photoOrder:order,preparedLayout:prepared,bgRestore:null,signature:signaturePreset(p.data.signature)||sign};state.texts=cleanTexts(state.texts);if(state.signature?.photo===BUILTIN_SIGN)ensureBuiltinSign();state.slots.forEach((s,j)=>s.photo=photos[j]||null);if(state.background.mode==='photo')state.background.image=bg||photos[0]||null;rememberEditorPhotos();selectedSlot=0});toast('プリセットを適用しました')}
+function loadPreset(i){let p=getPresets()[i];if(!p)return;mutate(()=>{let photos=placedPhotos(),pool=editorPhotoPool(),order=photoOrderFor(photos,pool),prepared=state.preparedLayout,sign=state.signature,bg=state.background.image;state={...base(),...clone(p.data),photos,photoPool:pool,photoOrder:order,preparedLayout:prepared,bgRestore:null,signature:signaturePreset(p.data.signature)||sign};normalizeOutputSettings(state);state.texts=cleanTexts(state.texts);if(state.signature?.photo===BUILTIN_SIGN)ensureBuiltinSign();state.slots.forEach((s,j)=>s.photo=photos[j]||null);if(state.background.mode==='photo')state.background.image=bg||photos[0]||null;rememberEditorPhotos();selectedSlot=0});toast('プリセットを適用しました')}
 function downloadBlob(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
-async function exportImage(shareFirst=false){if(loading)return;if(!state.slots.some(s=>s.photo&&s.visible)&&!(state.background.mode==='photo'&&state.background.image)){toast('写真を選択してください');return}if(state.slots.some(s=>s.visible&&!s.photo)&&!confirm('未配置のコマがあります。空白のまま保存しますか？'))return;loading=true;const project=clone(state);let canvas=null;$('export').disabled=true;$('share').disabled=true;$('export').textContent='書き出し中…';try{await new Promise(r=>setTimeout(r,50));await document.fonts.ready;for(let t of project.texts)if(t.text)try{await document.fonts.load(fontCSS(t,20))}catch{}canvas=document.createElement('canvas');await paintExport(canvas,project.resolution,project);let type='image/'+project.format,blob=await new Promise(resolve=>canvas.toBlob(resolve,type,project.quality/100));if(!blob)throw Error('書き出しに失敗しました');let ext=blob.type==='image/jpeg'?'jpg':blob.type.split('/')[1],name='YUKIN_LAYOUT_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;savedFile=new File([blob],name,{type:blob.type});if(savedURL)URL.revokeObjectURL(savedURL);savedURL=URL.createObjectURL(blob);$('savedImage').src=savedURL;$('saveMeta').textContent=canvas.width+' × '+canvas.height+' px · '+(blob.size/1024/1024).toFixed(2)+' MB';canvas.width=1;canvas.height=1;$('saveDialog').showModal();if(shareFirst)toast('共有・写真に保存をタップ')}catch(e){toast('書き出しに失敗しました。解像度を下げて再試行してください。');console.error(e)}finally{if(canvas)canvas.width=canvas.height=1;loading=false;$('export').disabled=false;$('share').disabled=false;$('export').textContent='画像を保存'}}
-async function shareSaved(){if(!savedFile)return;if(navigator.canShare?.({files:[savedFile]})){try{await navigator.share({files:[savedFile]})}catch(e){if(e.name!=='AbortError')toast('共有できませんでした')}}else{downloadBlob(savedFile,savedFile.name);toast('ダウンロードしました')}}
+function canvasBlob(canvas,type,quality){return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('画像の生成に失敗しました')),type,quality))}
+async function encodeLayout(project){
+  const type=project.format==='png'?'image/png':'image/jpeg',limit=project.outputMode==='mb'&&project.mbLimit!=='original'?Number(project.mbLimit)*1000000:Infinity;
+  let canvas=document.createElement('canvas');
+  try{
+    await ensureTextFonts(project);await paintExport(canvas,outputLong(project),project);
+    for(let attempt=0;attempt<20;attempt++){
+      let blob=await canvasBlob(canvas,type,1);
+      if(blob.size<=limit)return {blob,width:canvas.width,height:canvas.height};
+      if(type==='image/jpeg'){
+        let low=.55,high=1,best=await canvasBlob(canvas,type,low);
+        if(best.size<=limit){for(let j=0;j<8;j++){const q=(low+high)/2,b=await canvasBlob(canvas,type,q);if(b.size<=limit){low=q;best=b}else high=q}
+          return {blob:best,width:canvas.width,height:canvas.height};
+        }blob=best;
+      }
+      const scale=Math.min(.85,Math.sqrt(limit/blob.size)*.92),w=Math.max(1,Math.floor(canvas.width*scale)),h=Math.max(1,Math.floor(canvas.height*scale));
+      if(w===canvas.width&&h===canvas.height)break;
+      const next=document.createElement('canvas');next.width=w;next.height=h;
+      try{const c=next.getContext('2d',{alpha:false});c.imageSmoothingQuality='high';c.drawImage(canvas,0,0,w,h)}catch(e){next.width=next.height=1;throw e}
+      canvas.width=canvas.height=1;canvas=next;
+    }
+    throw Error('指定容量以下にできませんでした');
+  }finally{canvas.width=canvas.height=1}
+}
+let savedMeta='';
+function canShareSave(file){try{return !!navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))}catch{return false}}
+function clearSaved(){if(savedURL)URL.revokeObjectURL(savedURL);savedURL=null;savedFile=null;$('savedImage').removeAttribute('src')}
+function showSaveFallback(){
+  if(!savedFile)return;
+  if(!savedURL)savedURL=URL.createObjectURL(savedFile);
+  $('saveTitle').textContent='画像を保存';$('saveInstruction').hidden=false;$('savedImage').hidden=false;$('savedImage').src=savedURL;
+  $('nativeShare').hidden=true;$('download').hidden=false;$('saveMeta').textContent=savedMeta;
+  if(!$('saveDialog').open)$('saveDialog').showModal();
+}
+function showSaveReady(){
+  $('saveTitle').textContent='保存の準備ができました。';$('saveInstruction').hidden=true;$('savedImage').hidden=true;$('nativeShare').hidden=false;$('download').hidden=true;$('saveMeta').textContent=savedMeta;
+  if(!$('saveDialog').open)$('saveDialog').showModal();
+}
+async function shareSaved(){
+  const f=savedFile;if(!f)return;
+  if(!canShareSave(f)){showSaveFallback();return}
+  try{await navigator.share({files:[f]});if($('saveDialog').open)$('saveDialog').close();else clearSaved()}
+  catch(e){if(e.name==='AbortError'){if($('saveDialog').open)$('saveDialog').close();else clearSaved()}else showSaveFallback()}
+}
+async function exportImage(){
+  if(loading)return;
+  if(!state.slots.some(s=>s.photo&&s.visible)&&!(state.background.mode==='photo'&&state.background.image)){toast('写真を選択してください');return}
+  if(state.slots.some(s=>s.visible&&!s.photo)&&!confirm('未配置のコマがあります。空白のまま保存しますか？'))return;
+  loading=true;const project=clone(state);$('export').disabled=true;$('export').textContent='保存用画像を準備中…';
+  try{
+    await new Promise(r=>setTimeout(r,50));
+    const {blob,width,height}=await encodeLayout(project),ext=blob.type==='image/png'?'png':'jpg',name='YUKIN_LAYOUT_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;
+    clearSaved();savedFile=new File([blob],name,{type:blob.type});savedMeta=width+' × '+height+' px · '+(blob.size/1000000).toFixed(2)+' MB';
+    if(canShareSave(savedFile)){if(navigator.userActivation?.isActive)await shareSaved();else showSaveReady()}else showSaveFallback();
+  }catch(e){toast('画像の生成に失敗しました。出力解像度を下げて再試行してください。');console.error(e)}
+  finally{loading=false;$('export').disabled=false;$('export').textContent='画像の保存'}
+}
 document.addEventListener('input',e=>{let x=e.target,p=x.dataset.path;if(x.dataset.editorText){let t=state.texts.find(t=>t.id===x.dataset.editorText);if(t){t.text=x.value;t.visible=true;renderEditorSlots();$('editorDuplicate').disabled=!t.text.trim();requestDraw()}return}if(!p)return;if(x.type==='range'||x.type==='color'){setPath(p,x.type==='range'?Number(x.value):x.value);let out=x.closest('.control')?.querySelector('output');if(out)out.textContent=Number(Number(x.value).toFixed(2))+(x.dataset.unit||'');requestDraw()}});
-document.addEventListener('change',e=>{let x=e.target,p=x.dataset.path;if(x.dataset.editorText){checkpoint();return}if(p){let val=x.type==='checkbox'?x.checked:x.type==='range'?Number(x.value):x.value;if(p.endsWith('.vertical'))val=val==='true'||val===true;if(p==='signature.position'&&val==='free'){const c=$('editCanvas'),r=signatureRect(state.signature,signatureImage(),c.width,c.height);if(r){state.signature.x=r.x/c.width*100;state.signature.y=r.y/c.height*100}}if(p.endsWith('.photo')||p==='background.image')val=val||null;if(p.endsWith('.photo')||p==='background.image'||p==='background.mode'){state.photoPool=editorPhotoPool();state.bgRestore=null}setPath(p,val);if(p.endsWith('.photo')||p==='background.image'||p==='background.mode')rememberEditorPhotos();checkpoint();if(x.type==='range'||x.type==='color'){drawAll();renderLayers()}else refresh();if(p.endsWith('.font')){document.fonts.load(fontCSS(state.texts[Number(p.split('.')[1])],20)).then(drawAll).catch(()=>{})}}});
+document.addEventListener('change',e=>{let x=e.target,p=x.dataset.path;if(x.dataset.editorText){checkpoint();return}if(p){let val=x.type==='checkbox'?x.checked:x.type==='range'?Number(x.value):x.value;if(p.endsWith('.vertical'))val=val==='true'||val===true;if(p==='signature.position'&&val==='free'){const c=$('editCanvas'),r=signatureRect(state.signature,signatureImage(),c.width,c.height);if(r){state.signature.x=r.x/c.width*100;state.signature.y=r.y/c.height*100}}if(p.endsWith('.photo')||p==='background.image')val=val||null;if(p.endsWith('.photo')||p==='background.image'||p==='background.mode'){state.photoPool=editorPhotoPool();state.bgRestore=null}setPath(p,val);if(p.endsWith('.photo')||p==='background.image'||p==='background.mode')rememberEditorPhotos();checkpoint();if(x.type==='range'||x.type==='color'){drawAll()}else refresh();if(p.endsWith('.font')){const t=state.texts[Number(p.split('.')[1])];document.fonts.load(fontCSS(t,20),t.text+' A1').then(drawAll).catch(()=>{})}}});
 // Double taps on every range input, including both independent preview zoom controls.
 // Detect short taps instead of relying on iOS to emit a synthetic dblclick.
 let lastRangeTap=null,rangePress=null,recentRangeReset=null;
@@ -742,9 +887,9 @@ if(touchRanges){
 }
 // Fallback for desktop double-click and browsers that omit pointer events.
 document.addEventListener('dblclick',e=>{const key=rangeKey(e.target);if(!key)return;e.preventDefault();if(recentRangeReset?.key===key&&Date.now()-recentRangeReset.time<500)return;resetRange(e.target)},true);
-document.addEventListener('click',e=>{let b=e.target.closest('button,output');if(!b)return;let d=b.dataset;if(d.cat){category=d.cat;expanded=false;renderTemplates()}if(d.template){mutate(()=>chooseEditorTemplate(d.template))}if(d.action)doAction(d.action);if(d.reset)mutate(()=>setPath(d.reset,sliderDefault(d.reset,Number(d.default))));if(d.layer)mutate(()=>setPath(d.layer+'.visible',!at(d.layer+'.visible')));if(d.moveLayer)moveLayer(d.moveLayer,+d.dir);if(d.editorIndex!==undefined){checkpoint();if(editorMode==='text'){selectedText=+d.editorIndex;editorTool=''}else selectedSlot=+d.editorIndex;renderEditor();drawAll()}if(d.editorAddSlot)addSlot();if(d.editorAdd)addText(false);if(d.editorTool){checkpoint();if(d.editorTool==='visibility'){const o=editorObject();if(o)mutate(()=>o.visible=!o.visible)}else if(d.editorTool==='align'){const o=editorObject();if(o)mutate(()=>o.align=({center:'left',left:'right',right:'center'}[o.align]||'center'))}else if(d.editorTool==='input')textInput();else{editorTool=editorTool===d.editorTool&&editorMode!=='photo'?'':d.editorTool;renderEditor();drawAll()}}if(d.signColor&&state.signature&&editorMode==='sign')mutate(()=>{state.signature.color=d.signColor;state.signature.visible=true});if(d.preset!==undefined)loadPreset(+d.preset);if(d.presetDel!==undefined){let p=getPresets();if(confirm('プリセットを削除しますか？')){p.splice(+d.presetDel,1);putPresets(p);renderPresets()}}});
+document.addEventListener('click',e=>{let b=e.target.closest('button,output');if(!b)return;let d=b.dataset;if(d.cat){category=d.cat;expanded=false;renderTemplates()}if(d.template){mutate(()=>chooseEditorTemplate(d.template))}if(d.action==='registerEditorFont'){fontRegistrationKey=state.texts[selectedText]?.font;$('editorFontFile').click()}else if(d.action)doAction(d.action);if(d.reset)mutate(()=>setPath(d.reset,sliderDefault(d.reset,Number(d.default))));if(d.layer)mutate(()=>setPath(d.layer+'.visible',!at(d.layer+'.visible')));if(d.moveLayer)moveLayer(d.moveLayer,+d.dir);if(d.editorIndex!==undefined){checkpoint();if(editorMode==='text'){selectedText=+d.editorIndex;editorTool=''}else selectedSlot=+d.editorIndex;renderEditor();drawAll()}if(d.editorAddSlot)addSlot();if(d.editorAdd)addText(false);if(d.editorTool){checkpoint();if(d.editorTool==='visibility'){const o=editorObject();if(o)mutate(()=>o.visible=!o.visible)}else if(d.editorTool==='align'){const o=editorObject();if(o)mutate(()=>o.align=({center:'left',left:'right',right:'center'}[o.align]||'center'))}else if(d.editorTool==='input')textInput();else{editorTool=editorTool===d.editorTool&&editorMode!=='photo'?'':d.editorTool;renderEditor();drawAll()}}if(d.signColor&&state.signature&&editorMode==='sign')mutate(()=>{state.signature.color=d.signColor;state.signature.visible=true});if(d.preset!==undefined)loadPreset(+d.preset);if(d.presetDel!==undefined){let p=getPresets();if(confirm('プリセットを削除しますか？')){p.splice(+d.presetDel,1);putPresets(p);renderPresets()}}});
 [['file','photos'],['replaceFile','replace'],['bgFile','bg'],['signFile','sign']].forEach(([id,mode])=>$(id).onchange=e=>{let files=[...e.target.files];e.target.value='';handleFiles(files,mode)});
-$('ratio').onchange=e=>mutate(()=>state.ratio=e.target.value);['customW','customH'].forEach(id=>$(id).onchange=e=>mutate(()=>state[id]=clamp(+e.target.value||1,1,100)));$('countFilter').onchange=e=>{filter=e.target.value;expanded=false;renderTemplates()};$('flipH').onclick=()=>flip('x');$('flipV').onclick=()=>flip('y');$('format').onchange=e=>mutate(()=>state.format=e.target.value);$('resolution').onchange=e=>mutate(()=>state.resolution=+e.target.value);
+$('ratio').onchange=e=>mutate(()=>state.ratio=e.target.value);['customW','customH'].forEach(id=>$(id).onchange=e=>mutate(()=>state[id]=clamp(+e.target.value||1,1,100)));$('countFilter').onchange=e=>{filter=e.target.value;expanded=false;renderTemplates()};$('flipH').onclick=()=>flip('x');$('flipV').onclick=()=>flip('y');$('format').onchange=e=>mutate(()=>state.format=e.target.value);$('resolution').onchange=e=>mutate(()=>state.resolution=e.target.value==='original'?'original':+e.target.value);$('pixelMode').onclick=()=>mutate(()=>state.outputMode='pixel');$('mbMode').onclick=()=>mutate(()=>state.outputMode='mb');$('mbLimit').onchange=e=>mutate(()=>state.mbLimit=e.target.value);$('editorFontFile').onchange=e=>{const f=e.target.files[0],key=fontRegistrationKey;e.target.value='';fontRegistrationKey=null;registerLocalFont(key,f)};
 $('undo').onclick=()=>undo(-1);$('redo').onclick=()=>undo(1);$('editorUndo').onclick=()=>undo(-1);$('editorRedo').onclick=()=>undo(1);$('reset').onclick=()=>{if(confirm('編集内容を初期化しますか？（読み込んだ写真は残します）'))mutate(()=>{const active=placedPhotos(),pool=editorPhotoPool(),order=photoOrderFor(active,pool),prepared=state.preparedLayout;state=base();state.photoPool=pool;state.photoOrder=order;state.preparedLayout=prepared;applyGalleryLayout(active)})};$('zoom').oninput=e=>{mainPreviewCancel();setMainPreviewZoom(e.target.value)};$('zoomReset').onclick=()=>{mainPreviewCancel();setMainPreviewZoom(100)};$('full').onclick=()=>{mainPreviewCancel();fullZoom=100;fullPan=[0,0];$('fullDialog').showModal();drawAll()};
 $('closeFull').onclick=()=>{mainPreviewCancel();$('fullDialog').close()};
 $('fullDialog').addEventListener('cancel',()=>mainPreviewCancel());
@@ -759,5 +904,5 @@ $('editorAddText').onclick=()=>addText(false);$('editorDuplicate').onclick=()=>a
 $('editorDelete').onclick=()=>{if(editorMode==='text'){editorTool='';mutate(()=>state.texts.splice(selectedText,1))}else if(editorMode==='sign'){editorTool='source';mutate(()=>state.signature=null)}else doAction('slotDelete')};
 $('editor').addEventListener('focusin',()=>updateEditorViewport());$('editor').addEventListener('focusout',()=>setTimeout(updateEditorViewport,0));window.visualViewport?.addEventListener('resize',updateEditorViewport);window.visualViewport?.addEventListener('scroll',updateEditorViewport);new ResizeObserver(()=>{if($('editor').open)applyEditorPreviewView()}).observe($('editStage'));
 $('presetSave').onclick=()=>{let n=prompt('プリセット名','マイデザイン');if(!n?.trim())return;let p=getPresets();p.push({name:n.trim(),data:presetData()});if(putPresets(p)){renderPresets();toast('保存完了')}};$('backup').onclick=()=>downloadBlob(new Blob([JSON.stringify({version:1,presets:getPresets()},null,2)],{type:'application/json'}),'YUKIN_LAYOUT_presets.json');$('restore').onclick=()=>$('restoreFile').click();$('restoreFile').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(!f)return;try{let data=JSON.parse(await f.text());if(!Array.isArray(data.presets)||data.presets.some(p=>typeof p.name!=='string'||!p.data||!Array.isArray(p.data.slots)||!Array.isArray(p.data.texts)||!p.data.background))throw Error();if(putPresets([...getPresets(),...data.presets])){renderPresets();toast('読み込み完了')}}catch{toast('プリセットファイルが正しくありません')}};
-$('export').onclick=()=>exportImage();$('share').onclick=()=>exportImage(true);$('download').onclick=()=>{if(savedFile)downloadBlob(savedFile,savedFile.name)};$('nativeShare').onclick=shareSaved;$('closeSave').onclick=()=>$('saveDialog').close();$('help').onclick=()=>$('helpDialog').showModal();$('closeHelp').onclick=()=>$('helpDialog').close();
-window.addEventListener('resize',requestDraw);window.visualViewport?.addEventListener('resize',()=>{mainPreviewCancel();if($('fullDialog').open)applyFullPreviewView();else applyMainPreviewView()});new ResizeObserver(()=>{if(!$('fullDialog').open){mainPreviewCancel();applyMainPreviewView()}}).observe($('stage'));new ResizeObserver(()=>{if($('fullDialog').open){mainPreviewCancel();applyFullPreviewView()}}).observe($('fullStage'));document.fonts.ready.then(drawAll);if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(console.warn);refresh();
+$('export').onclick=()=>exportImage();$('download').onclick=()=>{if(savedFile)downloadBlob(savedFile,savedFile.name)};$('nativeShare').onclick=shareSaved;$('closeSave').onclick=()=>$('saveDialog').close();$('saveDialog').addEventListener('close',()=>{if(!$('saveDialog').open)clearSaved()});$('help').onclick=()=>$('helpDialog').showModal();$('closeHelp').onclick=()=>$('helpDialog').close();
+window.addEventListener('resize',requestDraw);window.visualViewport?.addEventListener('resize',()=>{mainPreviewCancel();if($('fullDialog').open)applyFullPreviewView();else applyMainPreviewView()});new ResizeObserver(()=>{if(!$('fullDialog').open){mainPreviewCancel();applyMainPreviewView()}}).observe($('stage'));new ResizeObserver(()=>{if($('fullDialog').open){mainPreviewCancel();applyFullPreviewView()}}).observe($('fullStage'));initLocalFonts();preloadEmbeddedFonts();document.fonts.ready.then(drawAll);if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(console.warn);refresh();

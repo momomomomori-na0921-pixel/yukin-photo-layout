@@ -68,7 +68,7 @@ function flowChoosePreset(index){
   const raw=clone(p.data),defaults=base();
   const data={...defaults,...raw,photos:[],signature:signaturePreset(raw.signature),background:{...defaults.background,...raw.background,image:null}};
   data.slots=raw.slots.map(s=>({...cropDefaults(),id:uid(),shape:'rect',frame:'none',rotation:0,free:!!raw.free,...s,photo:null,initialRect:s.initialRect||{x:s.x,y:s.y,w:s.w,h:s.h}}));
-  data.texts=cleanTexts(raw.texts);if(data.signature)ensureBuiltinSign();
+  normalizeOutputSettings(data);data.texts=cleanTexts(raw.texts);if(data.signature)ensureBuiltinSign();
   data.ratio=FLOW_RATIOS.includes(data.ratio)?data.ratio:defaults.ratio;
   data.customW=clamp(Number(data.customW)||4,1,100);data.customH=clamp(Number(data.customH)||5,1,100);
   flow.preset={name:p.name,data};flow.presetIndex=index;flow.template=data.template;
