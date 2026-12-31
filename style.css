@@ -90,7 +90,7 @@ input[type=range]{touch-action:none}
 .flow-bg-unset{font-size:11px;min-height:29px;padding:4px 6px}
 .flow-busy{color:#587685;text-align:center;padding:12px}
 .new-project{font-size:11px;white-space:nowrap;min-height:30px;padding:5px 7px}
-@media(min-width:720px){.flow-templates{grid-template-columns:repeat(5,minmax(0,1fr))}.flow-gallery{grid-template-columns:repeat(5,minmax(0,1fr))}.flow-photo .flow-pick img{max-height:180px}.flow-ratios{grid-template-columns:repeat(9,minmax(0,1fr))}.flow-template svg{height:110px}.flow-preview-image canvas{max-height:250px}}
+@media(min-width:720px){.flow-templates{grid-template-columns:repeat(5,minmax(0,1fr))}.flow-gallery{grid-template-columns:repeat(5,minmax(0,1fr))}.flow-photo .flow-pick img{max-height:180px}.flow-ratios{grid-template-columns:repeat(10,minmax(0,1fr))}.flow-template svg{height:110px}.flow-preview-image canvas{max-height:250px}}
 @media(orientation:landscape) and (max-height:600px){.start-flow{padding:6px}.flow-home{max-width:850px;grid-template-columns:repeat(2,minmax(0,1fr));margin:24px auto}.flow-brand{margin-bottom:5px}.flow-choice{padding:12px;min-height:100px;gap:10px}.flow-footer{padding:4px 0}.flow-preview-image canvas{max-height:170px}.flow-template svg{height:76px}.flow-nav{margin-bottom:6px}}
 /* Keep the continuation button at the bottom on short galleries as well. */
 .flow-shell{display:flex;flex-direction:column;min-height:calc(100dvh - max(12px,env(safe-area-inset-top)) - max(12px,env(safe-area-inset-bottom)))}
@@ -197,3 +197,112 @@ h1,.flow-brand h1{font-weight:700;text-shadow:none;filter:none;opacity:1;transfo
 /* 1.2.3: compact, stable background selection in the photo-first gallery. */
 .photo-step .flow-photo-first .flow-thumb-frame .bg-pick{min-height:24px;padding:2px 5px;touch-action:manipulation}
 .photo-step .flow-photo-first .flow-thumb-frame .bg-pick[aria-pressed=true]{background:#efcce0;color:#703e59;border-color:#fff}
+
+/* 1.3.0: prevent page-wide overflow and iOS focus zoom while keeping
+   the intentionally scrollable thumbnail/chip strips independent. */
+html,body{max-width:100%;overflow-x:hidden;overflow-x:clip;overscroll-behavior-x:none}
+#mainEditor{width:100%;min-width:0;max-width:1120px}
+#mainEditor .workspace,#mainEditor .settings,.card,.fields,.ratio-row,.filter-row,.brand,.start-flow,.flow-shell{min-width:0;max-width:100%}
+.fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fields>label,.fields input,.ratio-row select,.filter-row select,textarea{min-width:0;max-width:100%}
+.ratio-row select,.filter-row select{flex:1 1 0%}
+#mainEditor .thumbs,#mainEditor .chips,#mainEditor .templates{min-width:0;max-width:100%}
+@media(pointer:coarse),(max-width:700px){
+  input:not([type=range]):not([type=color]):not([type=checkbox]):not([type=file]),select,textarea{font-size:16px!important}
+}
+html.flow-preparing,html.flow-preparing body{overflow:hidden}
+.flow-home{gap:12px;margin:clamp(18px,5dvh,54px) auto}
+.flow-choice{min-height:112px}
+.flow-choice.preset .choice-icon{background:#e9e6f5;color:#897eb9}
+.flow-preset-list{display:grid;gap:9px}
+.flow-preset-card{display:grid;grid-template-columns:68px minmax(0,1fr) 18px;align-items:center;gap:12px;text-align:left;background:white;padding:10px;border-radius:12px;min-height:86px}
+.flow-preset-card[aria-pressed=true]{background:#e5f3f9;border-color:#74b8d0;box-shadow:inset 0 0 0 1px #74b8d0}
+.flow-preset-card svg{width:68px;height:64px;display:block}
+.flow-preset-card strong,.flow-preset-card small{display:block;overflow-wrap:anywhere}
+.flow-preset-card small{color:var(--muted);font-weight:400;margin-top:4px}
+.flow-preset-card .arrow{font-size:23px;color:var(--muted)}
+.flow-preset-empty{text-align:center;padding:24px 12px;color:var(--muted)}
+.flow-preset-empty small{display:block;margin-top:8px}
+@media(orientation:landscape) and (max-height:600px){
+ .flow-home{grid-template-columns:repeat(3,minmax(0,1fr));margin:14px auto}
+ .flow-choice{grid-template-columns:38px minmax(0,1fr) 12px;padding:10px;min-height:90px;gap:6px}
+ .flow-choice .choice-icon{width:38px;height:38px}.flow-choice svg{width:26px;height:26px}
+ .flow-choice strong{font-size:15px}.flow-choice small{font-size:10px}
+}
+
+/* 1.3.1: compact original-aspect gallery, stable horizontal strip. */
+#photosPanel .body{min-width:0}
+#thumbs{display:flex;align-items:center;gap:7px;max-width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;padding:2px 1px 5px;margin:0;touch-action:pan-x pan-y;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+#thumbs .editor-thumb{width:var(--thumb-width);height:var(--thumb-height);border:1.5px solid #d5dce0;border-radius:7px;flex:0 0 auto;background:#f0f2f3;position:relative;overflow:hidden;cursor:default;box-sizing:content-box}
+#thumbs .editor-thumb.placed{border-color:#76bad0;background:#e5f4f8}
+#thumbs .editor-thumb.is-bg{border-color:#d79cb8;background:#fae8f0}
+#thumbs .editor-thumb.chosen{box-shadow:0 0 0 1.5px #28343a}
+#thumbs .thumb-image{position:absolute;inset:0;padding:0;min-width:0;min-height:0;border:0;border-radius:5px;background:transparent;width:100%;height:100%;overflow:hidden}
+#thumbs .thumb-image img{display:block;width:100%;height:100%;object-fit:contain}
+#thumbs .editor-thumb .remove,#thumbs .editor-thumb .num{position:absolute;top:3px;bottom:auto;width:23px;height:23px;min-width:23px;min-height:23px;border:1px solid #fff;border-radius:50%;padding:0;display:grid;place-items:center;line-height:1;font-size:15px;font-weight:600;z-index:2;touch-action:manipulation}
+#thumbs .editor-thumb .remove{left:3px;right:auto;background:#fffffff0;color:#58656d}
+#thumbs .editor-thumb .num{right:3px;left:auto;background:#337d99;color:#fff}
+#thumbs .editor-thumb .num.unplaced{background:#fffffff0;color:#657b87}
+#thumbs .editor-thumb .bg-pick{position:absolute;z-index:2;left:3px;bottom:3px;min-height:22px;padding:2px 4px;line-height:1;font-size:10px;border:1px solid #fff9;border-radius:5px;background:#17262bde;color:#fff;touch-action:manipulation}
+#thumbs .editor-thumb .bg-pick[aria-pressed=true]{background:#f0c9df;color:#703e59;border-color:#fff}
+#thumbs .editor-add-tile{display:grid;place-items:center;flex:0 0 58px;width:58px;height:84px;min-height:0;padding:0;border:1.5px dashed #a9c9d6;border-radius:7px;background:#f8fbfc;color:#68a8c2}
+#thumbs .editor-add-tile svg{width:30px;height:30px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round}
+
+/* 1.3.3: Full-screen view uses the same bounded, gesture-safe canvas and drag overlays. */
+#fullStage{position:relative;overflow:hidden;contain:size layout paint;touch-action:none;overscroll-behavior:contain;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#fullStage #fullCanvas{position:absolute;left:50%;top:50%;width:0;height:0;max-width:none;max-height:none;transform-origin:center;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#fullStage .flow-cell-outline,#fullStage .flow-cell-ghost{pointer-events:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+
+/* Keep the free-placement entry with the full-screen slot selector. */
+.editor-slots button[data-editor-add-slot]{border-color:#78c8e7;color:#b8e7f3;white-space:nowrap}
+
+/* PHOTO FRAME-style full-screen overlay editing. Keep the canvas and every
+   toolbar inside the viewport, including narrow iPhones and keyboard resize. */
+.launch-editor.card{width:100%;min-width:0;text-align:left;display:flex;align-items:center;gap:6px;font-weight:650;padding:12px}
+.launch-editor::before{content:"›";font-size:21px;line-height:.8;color:#71828c}
+.editor[open]{box-sizing:border-box;inset:0;width:100%;max-width:100%;height:100dvh;max-height:100%;overflow:hidden;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto auto auto;gap:3px;background:#222;padding:4px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+.editor[open]>*{min-width:0;max-width:100%}
+.editor .editor-preview{grid-column:1;grid-row:1;min-width:0;min-height:0;overflow:hidden}
+.editor .editor-top{min-width:0;gap:5px;flex:0 0 auto}
+.editor .editor-top span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.editor .editor-top input{flex:0 1 30%;min-width:36px;max-width:30%}
+.editor #editorZoomReset{flex:none;min-width:42px}
+#editStage{contain:size layout paint;position:relative;overflow:hidden;min-width:0;min-height:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;display:block;flex:1}
+#editCanvas{position:absolute;left:50%;top:50%;max-width:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.editor .editor-slots{grid-row:2;grid-column:1;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none;gap:4px}
+.editor-slots:empty,.editor-controls:empty{display:none}
+.editor .editor-slots button{min-width:0;white-space:nowrap;flex:none;font-size:11px;padding:2px 7px;min-height:23px}
+.editor .editor-controls{grid-row:3;grid-column:1;min-width:0;max-width:100%;max-height:29dvh;overflow:auto;overscroll-behavior:contain}
+.editor-controls .control-inline>*{min-width:0}
+.editor-controls textarea{font-size:16px;max-width:100%;min-height:48px;display:block;resize:none}
+.editor .editor-tools{grid-row:4;grid-column:1;display:flex;gap:2px;min-width:0;max-width:100%;overflow:hidden;border-top:1px solid #555;padding:3px 0}
+.editor .editor-tools button{flex:1 1 0;width:0;min-width:0;max-width:none;padding:3px 0;white-space:nowrap;font-size:clamp(8px,2.25vw,11px);font-weight:400;min-height:35px;gap:1px;border-radius:6px}
+.editor .editor-tools b,.editor .editor-footer b{font-weight:400;display:flex;align-items:center;justify-content:center;height:18px;line-height:18px;font-size:17px}
+.editor .editor-tools svg,.editor .editor-footer b svg{width:17px;height:17px}
+.editor .editor-tools button span{max-width:100%;overflow:hidden;line-height:1.2}
+.editor .editor-footer{grid-row:5;grid-column:1;min-width:0;max-width:100%;gap:3px;overflow:hidden;align-items:stretch;border-top:1px solid #555;padding:3px 0}
+.editor .editor-footer button{flex:1 1 0;width:0;min-width:0;padding:2px 0;font-size:clamp(9px,2.6vw,12px);min-height:37px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;white-space:nowrap}
+.editor .editor-footer #cancelEdit{background:#f1f1f1;color:#222}
+.editor .editor-footer #doneEdit{margin-right:5px}
+.editor .editor-footer #editorDelete{margin-left:0}
+.editor .editor-footer .editor-add-text{border-color:#80bfd6;color:#b8e5f1}
+.editor .editor-footer #editorUndo svg,.editor .editor-footer #editorRedo svg{width:19px;height:19px}
+.editor .editor-footer #editorUndo:disabled,.editor .editor-footer #editorRedo:disabled{opacity:1;background:#888;border-color:#aaa;color:#333}
+.editor[open].typing{top:var(--edit-vtop,0px);height:var(--edit-vh,100dvh);max-height:var(--edit-vh,100dvh);bottom:auto}
+.editor[open].typing .editor-controls{max-height:min(110px,28vh)}
+.editor button:focus:not(:focus-visible){outline:none}
+@media(orientation:landscape) and (max-height:600px){
+  .editor[open]:not(.typing){grid-template-columns:minmax(0,1fr) minmax(0,min(26vw,180px)) minmax(90px,108px);grid-template-rows:minmax(0,1fr) auto auto}
+  .editor[open]:not(.typing) .editor-preview{grid-column:1;grid-row:1/3}
+  .editor[open]:not(.typing) .editor-slots{grid-column:1;grid-row:3}
+  .editor[open]:not(.typing) .editor-controls{grid-column:2;grid-row:1/4;align-self:end;max-height:92dvh}
+  .editor[open]:not(.typing) .editor-tools{grid-column:3;grid-row:1;flex-direction:column;justify-content:safe flex-end;overflow:auto;border:0}
+  .editor[open]:not(.typing) .editor-tools button{flex:none;width:100%;min-height:24px;font-size:11px;flex-direction:row;justify-content:flex-start;padding:2px 5px;gap:4px}
+  .editor[open]:not(.typing) .editor-footer{grid-column:3;grid-row:2/4;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .editor[open]:not(.typing) .editor-footer button{width:100%;min-height:26px;padding:1px;font-size:10px}
+  .editor[open]:not(.typing) .editor-footer #doneEdit{margin:0}
+  .editor[open]:not(.typing) .editor-footer #editorDelete{grid-column:1/-1}
+}
+
+@font-face{font-family:YFjersey;src:url("YFjersey.ttf") format("truetype");font-display:swap}
+@font-face{font-family:YFshadows2;src:url("YFshadows2.ttf") format("truetype");font-display:swap}
