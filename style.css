@@ -144,11 +144,6 @@ h1,.flow-brand h1{font-weight:700;text-shadow:none;filter:none;opacity:1;transfo
 .flow-toolbar input{max-width:none;min-width:24px}
 .flow-preview-stage{position:relative;flex:1 1 0%;height:0;min-width:0;min-height:0;display:block;overflow:hidden;contain:size layout paint;border-radius:6px;background:#e6e8eb;touch-action:none;overscroll-behavior:contain;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .flow-preview-stage canvas{position:absolute;left:50%;top:50%;display:block;width:0;height:0;max-width:none;max-height:none;transform:translate(-50%,-50%);transform-origin:center;touch-action:none;box-shadow:0 1px 5px #17273418;user-select:none;-webkit-user-select:none}
-.flow-full-dialog .flow-toolbar{margin:0;gap:6px}
-.flow-full-dialog .flow-toolbar .zoom-label{color:#fff}
-.flow-full-dialog .flow-toolbar .plain{min-height:24px;padding:0 3px;background:transparent;border:0;color:#fff}
-.flow-full-dialog .flow-preview-stage{background:#1d1f21}
-.flow-full-dialog .flow-toolbar input{flex:1;max-width:none}
 .flow-cell-outline{position:absolute;z-index:2;pointer-events:none;border:2px solid #6bcce7;box-shadow:inset 0 0 0 1px #fff9}
 .flow-cell-source{background:#0a334b44;border-color:#fff}
 .flow-cell-target{background:#70cdec30;border:3px solid #82e4ff}
@@ -172,7 +167,6 @@ h1,.flow-brand h1{font-weight:700;text-shadow:none;filter:none;opacity:1;transfo
  .flow-toolbar .icon-btn{width:27px;min-width:27px}
  .flow-toolbar{gap:3px}
  .flow-toolbar .zoom-label{font-size:9px}
- .flow-full-dialog .flow-toolbar input{max-width:none}
 }
 
 /* 1.2.1: the fixed preparation grid is defined in index.html as critical CSS. */
@@ -346,3 +340,25 @@ html.flow-preparing,html.flow-preparing body{overflow:hidden}
 .settings details:not([open])>.menuCloseRow{display:none}
 .settings .menuCloseButton{position:relative;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:48px;min-width:48px;height:32px;min-height:32px;margin:0;padding:0;border:0;background:transparent;color:#444;cursor:pointer;font-weight:400}
 .settings .menuCloseButton span{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:40px;height:18px;border:1px solid #bbb;border-radius:3px;background:linear-gradient(#fafafa,#d5d5d5);font-size:10px;line-height:1;white-space:nowrap;pointer-events:none}
+
+
+/* 1.4.6: both full previews show only the artwork on a black backdrop.
+   No toolbar; the stage covers the entire available safe viewport. */
+#flowFullDialog:not([hidden]),#fullDialog:not([hidden]){
+  position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;
+  margin:0;display:flex;flex-direction:column;align-items:stretch;gap:0;z-index:900;
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
+  border:0;border-radius:0;background:#111;overflow:hidden;overscroll-behavior:contain;touch-action:none;outline:none;
+}
+#flowFullDialog[hidden],#fullDialog[hidden]{display:none!important}
+#flowFullStage,#fullStage{flex:1;min-width:0;min-height:0;width:100%;height:auto;border-radius:0;background:#111;box-shadow:none;padding:0;margin:0;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#flowFullCanvas,#fullCanvas{box-shadow:none;border-radius:0}
+html:has(#flowFullDialog:not([hidden])),html:has(#fullDialog:not([hidden])){overscroll-behavior:none}
+
+
+/* 1.4.7: PHOTO FRAME-style unframed, expandable font notices. */
+#fontLicensePanel{min-width:0;max-width:100%;border:0;background:transparent;box-shadow:none}
+#fontLicensePanel>summary{color:var(--ink);font-weight:650;gap:6px;padding:12px 0}
+#fontLicensePanel>summary::before{content:"▶";font-size:11px;line-height:1;color:currentColor;flex:0 0 auto}
+#fontLicensePanel[open]>summary::before{transform:rotate(90deg)}
+#fontLicenseText{box-sizing:border-box;min-width:0;max-width:100%;margin:8px 0;color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;-webkit-user-select:text;user-select:text}

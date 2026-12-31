@@ -223,10 +223,9 @@ function setMainPreviewZoom(value){$('zoom').value=String(clamp(Math.round(Numbe
 function applyFullPreviewView(){
   const c=$('fullCanvas'),stage=$('fullStage'),w=stage.clientWidth,h=stage.clientHeight,r=c.width/c.height;
   fullZoom=clamp(Math.round(Number(fullZoom)||100),100,500);
-  $('fullZoomReset').textContent=fullZoom+'%';
   if(fullZoom===100)fullPan=[0,0];
   if(!w||!h||!Number.isFinite(r)||r<=0)return;
-  const k=fullZoom/100,cw=Math.min(Math.max(1,w-12),Math.max(1,h-12)*r),ch=cw/r;
+  const k=fullZoom/100,cw=Math.min(w,h*r),ch=cw/r;
   const dx=Math.max(0,(cw*k-w)/2),dy=Math.max(0,(ch*k-h)/2);
   fullPan=[clamp(fullPan[0],-dx,dx),clamp(fullPan[1],-dy,dy)];
   c.style.width=cw+'px';c.style.height=ch+'px';
@@ -251,9 +250,9 @@ function requestDraw(){
 function drawAll(){
   if(pendingDraw!==null){window.cancelAnimationFrame?.(pendingDraw);pendingDraw=null}
   if($('editor').open){paint($('editCanvas'),1200,true,editorMode);applyEditorPreviewView()}
-  else if($('fullDialog').open){paint($('fullCanvas'),1600,false);applyFullPreviewView()}
+  else if(mainFullIsOpen()){paint($('fullCanvas'),1600,false);applyFullPreviewView()}
   else{paint($('preview'),1000,true);applyMainPreviewView()}
-  let [w,h]=dims(outputLong(state));$('info').textContent=(state.ratio==='custom'?state.customW+':'+state.customH:state.ratio)+' · '+w+' × '+h+' px'+(state.outputMode==='mb'&&state.mbLimit!=='original'?' 以下':'');$('fillInfo').textContent=state.slots.filter(s=>s.photo&&s.visible).length+' / '+state.slots.length+' コマ';$('zoomReset').textContent=$('zoom').value+'%';$('editorZoomReset').textContent=editZoom+'%';$('fullZoomReset').textContent=Math.round(fullZoom)+'%';
+  let [w,h]=dims(outputLong(state));$('info').textContent=(state.ratio==='custom'?state.customW+':'+state.customH:state.ratio)+' · '+w+' × '+h+' px'+(state.outputMode==='mb'&&state.mbLimit!=='original'?' 以下':'');$('fillInfo').textContent=state.slots.filter(s=>s.photo&&s.visible).length+' / '+state.slots.length+' コマ';$('zoomReset').textContent=$('zoom').value+'%';$('editorZoomReset').textContent=editZoom+'%';
 }
 // Existing BASIC designs are preferred; for one photo or counts beyond the
 // catalog, generate a full-bleed equal-cell grid without changing template IDs.
@@ -607,10 +606,37 @@ function updateEditorViewport(){
 // A short tap retains the existing individual-photo editor. Holding a photo
 // and dropping it onto another visible slot uses the same swap as the controls.
 const MAIN_PREVIEW_HOLD=350,MAIN_PREVIEW_SLOP=10;
-let mainPreviewGesture=null,lastFullPreviewTap=null;
+// A single tap exits only after the double-tap window. Any movement,
+// long press, extra finger or cancellation disarms the pending exit.
+function makeFullPreviewTapExit(isOpen,close,reset){
+  const delay=350;
+  let last=null,timer=null;
+  function stop(){if(timer!==null){clearTimeout(timer);timer=null}}
+  function cancel(){stop();last=null}
+  return {begin:stop,cancel,tap(x,y){
+    if(!isOpen()){cancel();return}
+    const now=Date.now();
+    if(last&&now-last.time<=delay&&Math.hypot(x-last.x,y-last.y)<=32){cancel();reset();return}
+    cancel();last={x,y,time:now};
+    timer=setTimeout(()=>{cancel();if(isOpen())close()},delay);
+  }};
+}
+function mainFullIsOpen(){return !$('fullDialog').hidden}
+function mainFullOpen(){
+  if(loading||$('mainEditor').hidden||$('editor').open||mainFullIsOpen())return false;
+  mainPreviewCancel();fullZoom=100;fullPan=[0,0];
+  $('mainEditor').inert=true;$('fullDialog').hidden=false;$('fullDialog').focus({preventScroll:true});drawAll();return true;
+}
+function mainFullClose(){
+  if(!mainFullIsOpen())return false;
+  $('fullDialog').hidden=true;$('mainEditor').inert=false;mainPreviewCancel();drawAll();
+  $('full').focus({preventScroll:true});return true;
+}
+const mainFullTap=makeFullPreviewTapExit(mainFullIsOpen,mainFullClose,()=>setFullPreviewZoom(100));
+let mainPreviewGesture=null;
 function previewStage(kind='normal'){return $(kind==='full'?'fullStage':'stage')}
 function previewCanvas(kind='normal'){return $(kind==='full'?'fullCanvas':'preview')}
-function previewActive(kind){return !loading&&!$('mainEditor').hidden&&!$('editor').open&&$('fullDialog').open===(kind==='full')}
+function previewActive(kind){return !loading&&!$('mainEditor').hidden&&!$('editor').open&&mainFullIsOpen()===(kind==='full')}
 function mainPreviewPoint(x,y,kind='normal'){
   const stage=previewStage(kind).getBoundingClientRect(),b=previewCanvas(kind).getBoundingClientRect();
   if(!b.width||!b.height||x<stage.left||x>stage.right||y<stage.top||y>stage.bottom)return null;
@@ -622,7 +648,7 @@ function mainPreviewHit(x,y,kind='normal'){
   return xy?hitSlot(...xy,previewCanvas(kind)):-1;
 }
 function mainPreviewTap(x,y){
-  if(loading||$('mainEditor').hidden||$('editor').open||$('fullDialog').open)return false;
+  if(loading||$('mainEditor').hidden||$('editor').open||mainFullIsOpen())return false;
   const xy=mainPreviewPoint(x,y);if(!xy)return false;
   if(!chosenPhoto){
     if(hitSignature(...xy,$('preview'))){openEditor('sign');return true}
@@ -648,7 +674,7 @@ function mainPreviewSwap(from,to){
 function mainPreviewClearHold(g){if(g.timer!==null){clearTimeout(g.timer);g.timer=null}}
 function mainPreviewRemoveOverlay(g){g.ghost?.remove();g.sourceBox?.remove();g.targetBox?.remove();g.ghost=g.sourceBox=g.targetBox=null}
 function mainPreviewCancel(clearTap=true){
-  if(clearTap!==false)lastFullPreviewTap=null;
+  if(clearTap!==false)mainFullTap.cancel();
   const g=mainPreviewGesture;if(!g)return;
   mainPreviewGesture=null;mainPreviewClearHold(g);mainPreviewRemoveOverlay(g);
   for(const id of g.points.keys())if(typeof id==='number')try{g.stage.releasePointerCapture?.(id)}catch{}
@@ -668,7 +694,7 @@ function mainPreviewDragPosition(g,x,y){
 }
 function mainPreviewActivateHold(g){
   if(mainPreviewGesture!==g||g.points.size!==1||g.mode!=='pending'||!previewActive(g.kind)||!state.slots[g.source]?.photo||!state.slots[g.source].visible||state.slots[g.source].photo!==g.photo)return false;
-  mainPreviewClearHold(g);lastFullPreviewTap=null;g.mode='drag';
+  mainPreviewClearHold(g);mainFullTap.cancel();g.mode='drag';
   const make=cls=>{const el=document.createElement('div');el.className=cls;el.setAttribute('aria-hidden','true');g.stage.appendChild(el);return el};
   g.sourceBox=make('flow-cell-outline flow-cell-source');g.targetBox=make('flow-cell-outline flow-cell-target');
   mainPreviewOutline(g.sourceBox,g.source,g);
@@ -685,6 +711,7 @@ function mainPreviewDown(id,x,y,kind='normal'){
   if(!previewActive(kind))return false;
   if(mainPreviewGesture&&mainPreviewGesture.kind!==kind)mainPreviewCancel();
   if(!mainPreviewGesture){
+    if(kind==='full')mainFullTap.begin();
     const source=mainPreviewHit(x,y,kind);
     mainPreviewGesture={kind,stage:previewStage(kind),canvas:previewCanvas(kind),points:new Map(),mode:'pending',source,photo:state.slots[source]?.photo,timer:null,ghost:null,sourceBox:null,targetBox:null,target:-1,started:Date.now()};
     window.getSelection?.()?.removeAllRanges();
@@ -692,7 +719,7 @@ function mainPreviewDown(id,x,y,kind='normal'){
   const g=mainPreviewGesture;if(g.points.has(id))return false;
   g.points.set(id,[x,y]);mainPreviewBaseline(g);
   if(g.points.size===1){if(g.photo&&state.slots.length>1)g.timer=setTimeout(()=>mainPreviewActivateHold(g),MAIN_PREVIEW_HOLD)}
-  else{mainPreviewClearHold(g);mainPreviewRemoveOverlay(g);g.mode='pan'}
+  else{mainFullTap.cancel();mainPreviewClearHold(g);mainPreviewRemoveOverlay(g);g.mode='pan'}
   return true;
 }
 const mainPreviewCenter=points=>points.reduce((p,q)=>[p[0]+q[0]/points.length,p[1]+q[1]/points.length],[0,0]);
@@ -701,7 +728,7 @@ function mainPreviewMove(id,x,y){
   g.points.set(id,[x,y]);
   if(g.mode==='drag'){mainPreviewDragPosition(g,x,y);return true}
   const a=[...g.points.values()],b=g.baseline.points;
-  if(g.mode==='pending'&&Math.hypot(a[0][0]-b[0][0],a[0][1]-b[0][1])>MAIN_PREVIEW_SLOP){mainPreviewClearHold(g);g.mode='pan'}
+  if(g.mode==='pending'&&Math.hypot(a[0][0]-b[0][0],a[0][1]-b[0][1])>MAIN_PREVIEW_SLOP){mainFullTap.cancel();mainPreviewClearHold(g);g.mode='pan'}
   if(g.mode==='pan'&&a.length===b.length){
     const p=mainPreviewCenter(a),q=mainPreviewCenter(b),base=g.baseline;
     let z=base.zoom;
@@ -729,14 +756,7 @@ function mainPreviewEnd(id,x,y,commit=true){
       mainPreviewCancel(!(tap&&kind==='full'));
       if(tap&&previewActive(kind)){
         if(kind==='normal')mainPreviewTap(x,y);
-        else{
-          // Touch cancellation prevents native dblclick on iOS. Recognize
-          // two short taps here, while a single tap leaves the dialog open.
-          const now=Date.now();
-          if(lastFullPreviewTap&&now-lastFullPreviewTap.time<=350&&Math.hypot(x-lastFullPreviewTap.x,y-lastFullPreviewTap.y)<=32){
-            lastFullPreviewTap=null;setFullPreviewZoom(100);
-          }else lastFullPreviewTap={x,y,time:now};
-        }
+        else mainFullTap.tap(x,y);
       }
     }
   }
@@ -912,11 +932,10 @@ document.addEventListener('dblclick',e=>{const key=rangeKey(e.target);if(!key)re
 document.addEventListener('click',e=>{let b=e.target.closest('button,output');if(!b)return;let d=b.dataset;if(d.cat){category=d.cat;expanded=false;renderTemplates()}if(d.template){mutate(()=>chooseEditorTemplate(d.template))}if(d.action==='registerEditorFont'){fontRegistrationKey=state.texts[selectedText]?.font;$('editorFontFile').click()}else if(d.action)doAction(d.action);if(d.reset)mutate(()=>setPath(d.reset,sliderDefault(d.reset,Number(d.default))));if(d.layer)mutate(()=>setPath(d.layer+'.visible',!at(d.layer+'.visible')));if(d.moveLayer)moveLayer(d.moveLayer,+d.dir);if(d.editorIndex!==undefined){checkpoint();if(editorMode==='text'){selectedText=+d.editorIndex;editorTool=''}else selectedSlot=+d.editorIndex;renderEditor();drawAll()}if(d.editorAddSlot)addSlot();if(d.editorAdd)addText(false);if(d.editorTool){checkpoint();if(d.editorTool==='visibility'){const o=editorObject();if(o)mutate(()=>o.visible=!o.visible)}else if(d.editorTool==='align'){const o=editorObject();if(o)mutate(()=>o.align=({center:'left',left:'right',right:'center'}[o.align]||'center'))}else if(d.editorTool==='input')textInput();else{editorTool=editorTool===d.editorTool&&editorMode!=='photo'?'':d.editorTool;renderEditor();drawAll()}}if(d.signColor&&state.signature&&editorMode==='sign')mutate(()=>{state.signature.color=d.signColor;state.signature.visible=true});if(d.preset!==undefined)loadPreset(+d.preset);if(d.presetDel!==undefined){let p=getPresets();if(confirm('プリセットを削除しますか？')){p.splice(+d.presetDel,1);putPresets(p);renderPresets()}}});
 [['file','photos'],['replaceFile','replace'],['bgFile','bg'],['signFile','sign']].forEach(([id,mode])=>$(id).onchange=e=>{let files=[...e.target.files];e.target.value='';handleFiles(files,mode)});
 $('ratio').onchange=e=>mutate(()=>state.ratio=e.target.value);['customW','customH'].forEach(id=>$(id).onchange=e=>mutate(()=>state[id]=clamp(+e.target.value||1,1,100)));$('countFilter').onchange=e=>{filter=e.target.value;expanded=false;renderTemplates()};$('flipH').onclick=()=>flip('x');$('flipV').onclick=()=>flip('y');$('format').onchange=e=>mutate(()=>state.format=e.target.value);$('resolution').onchange=e=>mutate(()=>state.resolution=e.target.value==='original'?'original':+e.target.value);$('pixelMode').onclick=()=>mutate(()=>state.outputMode='pixel');$('mbMode').onclick=()=>mutate(()=>state.outputMode='mb');$('mbLimit').onchange=e=>mutate(()=>state.mbLimit=e.target.value);$('editorFontFile').onchange=e=>{const f=e.target.files[0],key=fontRegistrationKey;e.target.value='';fontRegistrationKey=null;registerLocalFont(key,f)};
-$('undo').onclick=()=>undo(-1);$('redo').onclick=()=>undo(1);$('editorUndo').onclick=()=>undo(-1);$('editorRedo').onclick=()=>undo(1);$('reset').onclick=()=>{if(confirm('編集内容を初期化しますか？（読み込んだ写真は残します）'))mutate(()=>{const active=placedPhotos(),pool=editorPhotoPool(),order=photoOrderFor(active,pool),prepared=state.preparedLayout;state=base();state.photoPool=pool;state.photoOrder=order;state.preparedLayout=prepared;applyGalleryLayout(active)})};$('zoom').oninput=e=>{mainPreviewCancel();setMainPreviewZoom(e.target.value)};$('zoomReset').onclick=()=>{mainPreviewCancel();setMainPreviewZoom(100)};$('full').onclick=()=>{mainPreviewCancel();fullZoom=100;fullPan=[0,0];$('fullDialog').showModal();drawAll()};
-$('closeFull').onclick=()=>{mainPreviewCancel();$('fullDialog').close()};
-$('fullDialog').addEventListener('cancel',()=>mainPreviewCancel());
-$('fullDialog').addEventListener('close',()=>{mainPreviewCancel();drawAll()});
-$('fullZoomReset').onclick=()=>{mainPreviewCancel();setFullPreviewZoom(100)};
+$('undo').onclick=()=>undo(-1);$('redo').onclick=()=>undo(1);$('editorUndo').onclick=()=>undo(-1);$('editorRedo').onclick=()=>undo(1);$('reset').onclick=()=>{if(confirm('編集内容を初期化しますか？（読み込んだ写真は残します）'))mutate(()=>{const active=placedPhotos(),pool=editorPhotoPool(),order=photoOrderFor(active,pool),prepared=state.preparedLayout;state=base();state.photoPool=pool;state.photoOrder=order;state.preparedLayout=prepared;applyGalleryLayout(active)})};$('zoom').oninput=e=>{mainPreviewCancel();setMainPreviewZoom(e.target.value)};$('zoomReset').onclick=()=>{mainPreviewCancel();setMainPreviewZoom(100)};$('full').onclick=mainFullOpen;
+$('fullDialog').addEventListener('keydown',e=>{
+  if(['Escape','Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();mainFullClose()}
+});
 $('textOpen').onclick=()=>openEditor('text');$('signAdd').onclick=()=>openEditor('sign');
 $('cancelEdit').onclick=()=>closeEditor(true);$('doneEdit').onclick=()=>closeEditor(false);$('editor').addEventListener('cancel',e=>{e.preventDefault();closeEditor(true)});
 $('editorZoom').oninput=e=>setEditorZoom(e.target.value);$('editorZoomReset').onclick=()=>setEditorZoom(100);
@@ -927,4 +946,4 @@ $('editorDelete').onclick=()=>{if(editorMode==='text'){editorTool='';mutate(()=>
 $('editor').addEventListener('focusin',()=>updateEditorViewport());$('editor').addEventListener('focusout',()=>setTimeout(updateEditorViewport,0));window.visualViewport?.addEventListener('resize',updateEditorViewport);window.visualViewport?.addEventListener('scroll',updateEditorViewport);new ResizeObserver(()=>{if($('editor').open)applyEditorPreviewView()}).observe($('editStage'));
 $('presetSave').onclick=()=>{let n=prompt('プリセット名','マイデザイン');if(!n?.trim())return;let p=getPresets();p.push({name:n.trim(),data:presetData()});if(putPresets(p)){renderPresets();toast('保存完了')}};$('backup').onclick=()=>downloadBlob(new Blob([JSON.stringify({version:1,presets:getPresets()},null,2)],{type:'application/json'}),'YUKIN_LAYOUT_presets.json');$('restore').onclick=()=>$('restoreFile').click();$('restoreFile').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(!f)return;try{let data=JSON.parse(await f.text());if(!Array.isArray(data.presets)||data.presets.some(p=>typeof p.name!=='string'||!p.data||!Array.isArray(p.data.slots)||!Array.isArray(p.data.texts)||!p.data.background))throw Error();if(putPresets([...getPresets(),...data.presets])){renderPresets();toast('読み込み完了')}}catch{toast('プリセットファイルが正しくありません')}};
 $('export').onclick=()=>exportImage();$('download').onclick=()=>{if(savedFile)downloadBlob(savedFile,savedFile.name)};$('nativeShare').onclick=shareSaved;$('closeSave').onclick=()=>$('saveDialog').close();$('saveDialog').addEventListener('close',()=>{if(!$('saveDialog').open)clearSaved()});
-window.addEventListener('resize',requestDraw);window.visualViewport?.addEventListener('resize',()=>{mainPreviewCancel();if($('fullDialog').open)applyFullPreviewView();else applyMainPreviewView()});new ResizeObserver(()=>{if(!$('fullDialog').open){mainPreviewCancel();applyMainPreviewView()}}).observe($('stage'));new ResizeObserver(()=>{if($('fullDialog').open){mainPreviewCancel();applyFullPreviewView()}}).observe($('fullStage'));initLocalFonts();preloadEmbeddedFonts();document.fonts.ready.then(drawAll);if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(console.warn);refresh();
+window.addEventListener('resize',requestDraw);window.visualViewport?.addEventListener('resize',()=>{mainPreviewCancel();if(mainFullIsOpen())applyFullPreviewView();else applyMainPreviewView()});new ResizeObserver(()=>{if(!mainFullIsOpen()){mainPreviewCancel();applyMainPreviewView()}}).observe($('stage'));new ResizeObserver(()=>{if(mainFullIsOpen()){mainPreviewCancel();applyFullPreviewView()}}).observe($('fullStage'));initLocalFonts();preloadEmbeddedFonts();document.fonts.ready.then(drawAll);if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(console.warn);refresh();

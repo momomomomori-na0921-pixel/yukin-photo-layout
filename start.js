@@ -226,11 +226,10 @@ function flowDraft(){
 }
 const FLOW_ICONS={"reset": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 4l-4 4 4 4 M8 8h4a6 6 0 1 1-6 6\"/></svg>", "undo": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12\"/></svg>", "redo": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12\" transform=\"translate(24 0) scale(-1 1)\"/></svg>", "full": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3H3v5 M16 3h5v5 M21 16v5h-5 M3 16v5h5\"/></svg>"};
 
-function flowToolbar(kind='normal'){
-  const full=kind==='full',prefix=full?'flowFull':'flow',v=flowViews[kind];
-  const button=(tool,label,art,disabled=false)=>'<button class="icon-btn" data-flow-tool="'+tool+'" data-view="'+kind+'" aria-label="'+label+'" title="'+label+'" '+(disabled?'disabled':'')+'>'+art+'</button>';
-  const close='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
-  return '<div class="toolbar flow-toolbar">'+button('reset','配置順を初期化',FLOW_ICONS.reset,flow.busy)+button('undo','元に戻す',FLOW_ICONS.undo,flow.busy||flowHistoryIndex<=0)+button('redo','やり直す',FLOW_ICONS.redo,flow.busy||flowHistoryIndex>=flowHistory.length-1)+button(full?'close':'full',full?'閉じる':'全画面プレビュー',full?close:FLOW_ICONS.full)+
+function flowToolbar(){
+  const kind='normal',prefix='flow',v=flowViews.normal;
+  const button=(tool,label,art,disabled=false)=>'<button type="button" class="icon-btn" data-flow-tool="'+tool+'" data-view="'+kind+'" aria-label="'+label+'" title="'+label+'" '+(disabled?'disabled':'')+'>'+art+'</button>';
+  return '<div class="toolbar flow-toolbar">'+button('reset','配置順を初期化',FLOW_ICONS.reset,flow.busy)+button('undo','元に戻す',FLOW_ICONS.undo,flow.busy||flowHistoryIndex<=0)+button('redo','やり直す',FLOW_ICONS.redo,flow.busy||flowHistoryIndex>=flowHistory.length-1)+button('full','全画面プレビュー',FLOW_ICONS.full)+
     '<span class="zoom-label">プレビュー <button class="plain" data-flow-tool="zoom-reset" data-view="'+kind+'" id="'+prefix+'ZoomReset">'+Math.round(v.zoom)+'%</button></span><input id="'+prefix+'Zoom" data-flow-zoom="'+kind+'" type="range" min="100" max="500" value="'+Math.round(v.zoom)+'" aria-label="プレビュー倍率"></div>';
 }
 function flowPreviewHTML(){
@@ -239,24 +238,25 @@ function flowPreviewHTML(){
 }
 function flowStage(kind){return $(kind==='full'?'flowFullStage':'flowPreviewStage')}
 function flowCanvas(kind){return $(kind==='full'?'flowFullCanvas':'flowPreviewCanvas')}
-function flowFitSize(w,h,r){
+function flowFitSize(w,h,r,padding=12){
   if(!(w>0&&h>0&&Number.isFinite(r)&&r>0))return null;
-  const cw=Math.min(Math.max(1,w-12),Math.max(1,h-12)*r);
+  const cw=Math.min(Math.max(1,w-padding),Math.max(1,h-padding)*r);
   return [cw,cw/r];
 }
 function flowApplyView(kind){
   const c=flowCanvas(kind),stage=flowStage(kind),v=flowViews[kind];if(!c||!stage)return;
   const w=stage.clientWidth,h=stage.clientHeight;
   if(!w||!h)return;
-  const size=flowFitSize(w,h,c.width/c.height);if(!size)return;
+  const size=flowFitSize(w,h,c.width/c.height,kind==='full'?0:12);if(!size)return;
   const [cw,ch]=size;
   c.style.width=cw+'px';c.style.height=ch+'px';
   const k=v.zoom/100,dx=Math.max(0,(cw*k-w)/2),dy=Math.max(0,(ch*k-h)/2);
   v.pan=[clamp(v.pan[0],-dx,dx),clamp(v.pan[1],-dy,dy)];
   c.style.transform='translate(-50%,-50%) translate('+v.pan[0]+'px,'+v.pan[1]+'px) scale('+k+')';
-  const prefix=kind==='full'?'flowFull':'flow';
-  if($(prefix+'Zoom'))$(prefix+'Zoom').value=Math.round(v.zoom);
-  if($(prefix+'ZoomReset'))$(prefix+'ZoomReset').textContent=Math.round(v.zoom)+'%';
+  if(kind==='normal'){
+    if($('flowZoom'))$('flowZoom').value=Math.round(v.zoom);
+    if($('flowZoomReset'))$('flowZoomReset').textContent=Math.round(v.zoom)+'%';
+  }
 }
 function flowSetZoom(kind,value){
   const v=flowViews[kind];if(!v)return;
@@ -265,17 +265,17 @@ function flowSetZoom(kind,value){
 }
 const flowSizeObserver=typeof ResizeObserver==='function'?new ResizeObserver(()=>{
   if(flow.phase==='editor')return;
-  flowApplyView('normal');if($('flowFullDialog').open)flowApplyView('full');
+  flowApplyView('normal');if(flowFullIsOpen())flowApplyView('full');
 }):null;
 function flowObserveStages(){
   flowSizeObserver?.disconnect?.();
   if(flow.phase==='editor')return;
   const normal=flowStage('normal');if(normal)flowSizeObserver?.observe(normal);
-  if($('flowFullDialog').open){const full=flowStage('full');if(full)flowSizeObserver?.observe(full)}
+  if(flowFullIsOpen()){const full=flowStage('full');if(full)flowSizeObserver?.observe(full)}
 }
 function flowReflowViews(){
   if(flow.phase==='editor'||flow.phase==='home')return;
-  flowApplyView('normal');if($('flowFullDialog').open)flowApplyView('full');
+  flowApplyView('normal');if(flowFullIsOpen())flowApplyView('full');
 }
 function flowPaintPreview(){
   if(!flowT()||flow.phase==='editor')return;
@@ -283,18 +283,32 @@ function flowPaintPreview(){
   try{
     state=d;
     for(const kind of ['normal','full']){
-      const c=flowCanvas(kind);if(!c||(kind==='full'&&!$('flowFullDialog').open))continue;
+      const c=flowCanvas(kind);if(!c||(kind==='full'&&!flowFullIsOpen()))continue;
       paint(c,kind==='full'?1600:1000,true);flowApplyView(kind);
     }
   }finally{state=before}
 }
+// Stable full-screen overlay, with no controls over the artwork.
+function flowFullIsOpen(){return !$('flowFullDialog').hidden}
 function flowOpenFull(){
-  if(!flowT()||flow.busy)return;
-  flowViews.full={zoom:100,pan:[0,0]};$('flowFullTools').innerHTML=flowToolbar('full');
-  $('flowFullDialog').showModal();flowPaintPreview();flowObserveStages();
+  if(!flowT()||flow.busy||flowFullIsOpen())return false;
+  flowGestureCancel();
+  flowViews.full={zoom:100,pan:[0,0]};
+  $('startFlow').inert=true;$('flowFullDialog').hidden=false;
+  $('flowFullDialog').focus({preventScroll:true});
+  flowPaintPreview();flowObserveStages();
   if(typeof window.requestAnimationFrame==='function')window.requestAnimationFrame(flowReflowViews);
+  return true;
 }
-function flowCloseFull(){flowGestureCancel();if($('flowFullDialog').open)$('flowFullDialog').close()}
+function flowCloseFull(){
+  if(!flowFullIsOpen())return false;
+  // Always hide the layer and unlock the preparation screen first; no
+  // native close event, repaint, gesture or asynchronous callback is required.
+  $('flowFullDialog').hidden=true;$('startFlow').inert=false;
+  flowGestureCancel();flowObserveStages();flowReflowViews();
+  $('flowPreviewTools')?.querySelector('[data-flow-tool="full"]')?.focus({preventScroll:true});
+  return true;
+}
 function flowHomeHTML(){
   const a='<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="6" width="20" height="20" rx="3"/><path d="M3.5 16v9a4 4 0 0 0 4 4h10M11 21l5.5-6 4.3 4.3 2.6-2.6 4.2 4.4"/><circle cx="23" cy="11.5" r="1.8"/></svg>';
   const b='<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="24" height="24" rx="3"/><path d="M4 15h24M16 15v13"/></svg>';
@@ -335,9 +349,10 @@ function flowPhotoHTML(){
     (flow.busy?'<div class="flow-busy" role="status">写真を読み込んでいます…</div>':'')+'</div>';
 }
 function flowRender(){
-  if(flow.phase==='editor')return;
+  if(flow.phase==='editor'){flowCloseFull();return}
   $('mainEditor').hidden=true;$('startFlow').hidden=false;
   const home=flow.phase==='home',photoStep=flow.phase==='photos',presetStep=flow.phase==='presets',hasPreview=!!flowT()&&!home&&!presetStep;
+  if(!hasPreview)flowCloseFull();
   flowSetScrollLock(photoStep||hasPreview);
   $('startFlow').className='start-flow'+(photoStep||hasPreview?' photo-step':'')+(hasPreview?' has-preview':'')+(!photoStep&&hasPreview?' layout-preview-step':'');
   $('flowNav').hidden=home;$('flowFooter').hidden=home;$('flowBack').disabled=flow.busy;
@@ -350,7 +365,6 @@ function flowRender(){
   const first=(flow.order==='photos'&&photoStep)||(flow.order==='layouts'&&!photoStep);
   $('flowTitle').textContent=photoStep?'写真を選択':'レイアウトを選択';$('flowStep').textContent=first?'準備 1/2':'準備 2/2';
   $('flowBody').innerHTML=photoStep?flowPhotoHTML():flowLayoutHTML();
-  if($('flowFullDialog').open)$('flowFullTools').innerHTML=flowToolbar('full');
   const selected=flowT();
   if(photoStep){
     const exact=flow.order!=='photos';
@@ -415,8 +429,8 @@ function flowFinish(){
   flowOwned.clear();flowResetHistory();state=d;selectedSlot=0;selectedText=0;chosenPhoto=null;history=[];historyIndex=-1;
   filter='auto';category='ALL';expanded=true;$('countFilter').value='auto';
   mainPreviewPan=[0,0];$('zoom').value=100;checkpoint();
-  flow.phase='editor';flowSetScrollLock(false);flowObserveStages();$('startFlow').hidden=true;$('mainEditor').hidden=false;resetMainHeading();
-  $('photosPanel').open=false;$('layoutPanel').open=false;refresh();flowScrollTop();
+  flowCloseFull();flow.phase='editor';flowSetScrollLock(false);flowObserveStages();$('startFlow').hidden=true;$('mainEditor').hidden=false;resetMainHeading();
+  $('photosPanel').open=false;$('layoutPanel').open=false;$('fontLicensePanel').open=false;refresh();flowScrollTop();
   return true;
 }
 async function flowLoadFiles(files){
@@ -453,16 +467,18 @@ function flowHit(canvas,x,y){
   return -1;
 }
 let flowGesture=null;
+const flowFullTap=makeFullPreviewTapExit(flowFullIsOpen,flowCloseFull,()=>flowSetZoom('full',100));
 const FLOW_HOLD_MS=350;
 function flowGestureBase(g){
   const v=flowViews[g.kind];g.baseline={zoom:v.zoom,pan:[...v.pan],points:[...g.points.values()].map(p=>[...p])};
 }
 function flowClearHold(g){if(g.timer!==null){clearTimeout(g.timer);g.timer=null}}
 function flowRemoveDragVisuals(g){g.ghost?.remove();g.sourceBox?.remove();g.targetBox?.remove();g.ghost=g.sourceBox=g.targetBox=null}
-function flowGestureCancel(){
+function flowGestureCancel(clearTap=true){
+  if(clearTap!==false)flowFullTap.cancel();
   if(!flowGesture)return;
   const g=flowGesture;flowGesture=null;flowClearHold(g);flowRemoveDragVisuals(g);
-  for(const id of g.points.keys())try{g.stage.releasePointerCapture?.(id)}catch{}
+  for(const id of g.points.keys())if(typeof id==='number')try{g.stage.releasePointerCapture?.(id)}catch{}
 }
 function flowOutline(g,el,i){
   if(!el)return;const r=flowGeometry(g.canvas)[i];if(!r){el.hidden=true;return}
@@ -477,7 +493,7 @@ function flowDragPosition(g,x,y){
 }
 function flowActivateHold(g){
   if(flowGesture!==g||g.points.size!==1||g.mode!=='pending'||flow.busy||g.source<0||!flow.placement[g.source])return false;
-  g.timer=null;g.mode='drag';
+  flowClearHold(g);flowFullTap.cancel();g.mode='drag';
   const make=(cls)=>{const el=document.createElement('div');el.className=cls;el.setAttribute('aria-hidden','true');g.stage.appendChild(el);return el};
   g.sourceBox=make('flow-cell-outline flow-cell-source');g.targetBox=make('flow-cell-outline flow-cell-target');
   flowOutline(g,g.sourceBox,g.source);
@@ -489,20 +505,21 @@ function flowActivateHold(g){
   const [x,y]=[...g.points.values()][0];flowDragPosition(g,x,y);return true;
 }
 function flowPointerDown(stage,kind,e){
-  if(flow.busy||!flowT()||flow.phase==='editor'||e.button>0)return false;
+  if(flow.busy||!flowT()||flow.phase==='editor'||e.button>0||(kind==='full')!==flowFullIsOpen())return false;
   const c=flowCanvas(kind);if(!c)return false;
   if(flowGesture&&flowGesture.stage!==stage)flowGestureCancel();
   if(!flowGesture){
+    if(kind==='full')flowFullTap.begin();
     const source=flowHit(c,e.clientX,e.clientY);
-    flowGesture={stage,canvas:c,kind,points:new Map(),mode:'pending',source,target:-1,timer:null,ghost:null,sourceBox:null,targetBox:null};
+    flowGesture={stage,canvas:c,kind,points:new Map(),mode:'pending',source,target:-1,timer:null,ghost:null,sourceBox:null,targetBox:null,started:Date.now()};
   }
-  const g=flowGesture;g.points.set(e.pointerId,[e.clientX,e.clientY]);
-  try{stage.setPointerCapture?.(e.pointerId)}catch{}
+  const g=flowGesture;if(g.points.has(e.pointerId))return false;g.points.set(e.pointerId,[e.clientX,e.clientY]);
+  if(typeof e.pointerId==='number')try{stage.setPointerCapture?.(e.pointerId)}catch{}
   if(g.points.size===1){
     flowGestureBase(g);
     if(g.source>=0&&flow.placement[g.source]&&flowT().rects.length>1)g.timer=setTimeout(()=>flowActivateHold(g),FLOW_HOLD_MS);
   }else{
-    flowClearHold(g);flowRemoveDragVisuals(g);g.mode='pan';flowGestureBase(g);
+    flowFullTap.cancel();flowClearHold(g);flowRemoveDragVisuals(g);g.mode='pan';flowGestureBase(g);
   }
   if(e.cancelable)e.preventDefault();return true;
 }
@@ -513,7 +530,7 @@ function flowPointMove(e){
   if(g.mode==='drag'){flowDragPosition(g,e.clientX,e.clientY)}
   else {
     const a=[...g.points.values()],b=g.baseline.points;
-    if(g.mode==='pending'&&Math.hypot(a[0][0]-b[0][0],a[0][1]-b[0][1])>10){flowClearHold(g);g.mode='pan'}
+    if(g.mode==='pending'&&Math.hypot(a[0][0]-b[0][0],a[0][1]-b[0][1])>10){flowFullTap.cancel();flowClearHold(g);g.mode='pan'}
     if(g.mode==='pan'&&a.length===b.length){
       const v=flowViews[g.kind],p=flowCenter(a),q=flowCenter(b);
       v.pan=[g.baseline.pan[0]+p[0]-q[0],g.baseline.pan[1]+p[1]-q[1]];
@@ -533,21 +550,25 @@ function flowPointEnd(e,commit=true){
   }else{
     flowClearHold(g);g.points.delete(e.pointerId);
     if(g.points.size){g.mode='pan';flowGestureBase(g)}
-    else flowGestureCancel();
+    else{
+      const tap=g.kind==='full'&&g.mode==='pending'&&Date.now()-g.started<FLOW_HOLD_MS&&Math.hypot(e.clientX-g.baseline.points[0][0],e.clientY-g.baseline.points[0][1])<=10;
+      flowGestureCancel(!tap);
+      if(tap)flowFullTap.tap(e.clientX,e.clientY);
+    }
   }
   if(e.cancelable)e.preventDefault();return true;
 }
 document.addEventListener('pointerdown',e=>{
-  const stage=e.target.closest?.('[data-flow-stage]');if(stage)flowPointerDown(stage,stage.dataset.flowStage,e);
+  const stage=e.target.closest?.('[data-flow-stage]');if(stage&&!(stage.dataset.flowStage==='full'&&mainPreviewTouch&&e.pointerType==='touch'))flowPointerDown(stage,stage.dataset.flowStage,e);
 });
 document.addEventListener('pointermove',flowPointMove);
 document.addEventListener('pointerup',e=>flowPointEnd(e));
 document.addEventListener('pointercancel',e=>flowPointEnd(e,false));
 document.addEventListener('lostpointercapture',e=>{if(flowGesture?.points.has(e.pointerId))flowGestureCancel()});
 document.addEventListener('contextmenu',e=>{if(e.target.closest?.('[data-flow-stage],[data-flow-photo]'))e.preventDefault()});
-document.addEventListener('dblclick',e=>{const stage=e.target.closest?.('[data-flow-stage]');if(stage){e.preventDefault();flowSetZoom(stage.dataset.flowStage,100)}});
+document.addEventListener('dblclick',e=>{const stage=e.target.closest?.('[data-flow-stage]');if(stage){e.preventDefault();if(stage.dataset.flowStage!=='full')flowSetZoom(stage.dataset.flowStage,100)}});
 document.addEventListener('input',e=>{const kind=e.target.dataset?.flowZoom;if(kind)flowSetZoom(kind,e.target.value)});
-document.addEventListener('click',e=>{
+function flowToolbarClick(e){
   const b=e.target.closest?.('[data-flow-tool]');if(!b||b.disabled)return;
   const tool=b.dataset.flowTool,kind=b.dataset.view;
   if(tool==='full')flowOpenFull();
@@ -556,9 +577,21 @@ document.addEventListener('click',e=>{
   else if(tool==='redo')flowUndo(1);
   else if(tool==='reset')flowChange(flowResetArrangement);
   else if(tool==='zoom-reset')flowSetZoom(kind,100);
+}
+document.addEventListener('click',flowToolbarClick);
+// Native touch handling on iPhone, independent of synthesized click events.
+if(mainPreviewTouch){
+  const stage=$('flowFullStage'),opts={passive:false};
+  const point=(e,t)=>({pointerId:'flow-touch-'+t.identifier,clientX:t.clientX,clientY:t.clientY,button:0,cancelable:e.cancelable,preventDefault:()=>e.preventDefault()});
+  stage.addEventListener('touchstart',e=>{if(!flowFullIsOpen())return;if(e.cancelable)e.preventDefault();for(const t of e.changedTouches)flowPointerDown(stage,'full',point(e,t))},opts);
+  stage.addEventListener('touchmove',e=>{if(e.cancelable)e.preventDefault();for(const t of e.changedTouches)flowPointMove(point(e,t))},opts);
+  stage.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault();for(const t of e.changedTouches)flowPointEnd(point(e,t))},opts);
+  stage.addEventListener('touchcancel',e=>{if(e.cancelable)e.preventDefault();flowGestureCancel()},opts);
+}
+for(const type of ['gesturestart','gesturechange','gestureend'])document.addEventListener(type,e=>{if(flowFullIsOpen()&&e.cancelable)e.preventDefault()},{capture:true,passive:false});
+$('flowFullDialog').addEventListener('keydown',e=>{
+  if(['Escape','Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();flowCloseFull()}
 });
-$('flowFullDialog').addEventListener('cancel',e=>{e.preventDefault();flowCloseFull()});
-$('flowFullDialog').addEventListener('close',()=>{flowGestureCancel();flowObserveStages()});
 window.addEventListener('blur',flowGestureCancel);
 function flowOnResize(){
   flowGestureCancel();flowReflowViews();
