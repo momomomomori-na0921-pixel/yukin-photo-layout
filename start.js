@@ -3,11 +3,11 @@
 const FLOW_RATIOS=['4:5','9:16','1:1','2:3','3:4','3:2','4:3','16:9','custom'];
 const FLOW_CATEGORIES=LAYOUT_CATEGORIES;
 const FLOW_MAX=Math.max(...TEMPLATES.map(t=>t.rects.length));
-const flowInitial=()=>({order:null,phase:'home',pool:[],photos:[],bg:null,template:null,placement:[],ratio:'4:5',customW:4,customH:5,category:'ALL',countFilter:'all',busy:false});
+const flowInitial=()=>({order:null,phase:'home',pool:[],photos:[],bg:null,bgRestore:null,template:null,placement:[],ratio:'4:5',customW:4,customH:5,category:'ALL',countFilter:'all',busy:false});
 let flow=flowInitial();
 let flowOwned=new Set(),flowHistory=[],flowHistoryIndex=-1;
 const flowViews={normal:{zoom:100,pan:[0,0]},full:{zoom:100,pan:[0,0]}};
-const flowSnapshot=()=>JSON.stringify({pool:flow.pool,photos:flow.photos,bg:flow.bg,template:flow.template,placement:flow.placement,ratio:flow.ratio,customW:flow.customW,customH:flow.customH});
+const flowSnapshot=()=>JSON.stringify({pool:flow.pool,photos:flow.photos,bg:flow.bg,bgRestore:flow.bgRestore,template:flow.template,placement:flow.placement,ratio:flow.ratio,customW:flow.customW,customH:flow.customH});
 function flowCheckpoint(){
   const snap=flowSnapshot();if(flowHistory[flowHistoryIndex]===snap)return;
   flowHistory=flowHistory.slice(0,flowHistoryIndex+1);flowHistory.push(snap);
@@ -81,6 +81,7 @@ function flowThumb(id){
 }
 function flowSelectMode(mode,openPicker=true){
   if(flow.busy)return;
+  if(flow.order!==mode)flow.bgRestore=null;
   flow.order=mode;flow.category='ALL';flow.countFilter='all';flow.template=null;flow.placement=[];
   flow.phase=mode==='photos'?'photos':'layouts';
   flowReconcile();flowResetViews();flowResetHistory();flowRender();
@@ -113,15 +114,39 @@ function flowAdopt(ids){
 function flowTogglePhoto(id){
   if(flow.busy||!flow.pool.includes(id))return false;
   const i=flow.photos.indexOf(id);
-  if(i>=0){flow.photos.splice(i,1);flowReconcile();return true}
+  if(i>=0){flow.photos.splice(i,1);if(id===flow.bg)flow.bgRestore=null;flowReconcile();return true}
   if(flow.photos.length>=flowLimit()){toast('配置写真は'+flowLimit()+'枚までです');return false}
-  flow.photos.push(id);flowReconcile();return true;
+  flow.photos.push(id);if(id===flow.bg)flow.bgRestore=null;flowReconcile();return true;
 }
+// Photo-first: switching/clearing a background should not silently lose a
+// foreground photo that was automatically removed when it became a background.
+// Remember its former index, but respect explicit foreground deselection.
 function flowToggleBackground(id){
   if(flow.busy||!flow.pool.includes(id))return false;
-  if(flow.bg===id){flow.bg=null;return true}
+  const old=flow.bg,clearing=old===id;
+  if(flow.order==='photos'){
+    const restore=flow.bgRestore;
+    const nextWasPlaced=!clearing&&flow.photos.includes(id);
+    // Restore before removing the next background, so relative ordering of
+    // the other photos remains intact even when the new background precedes it.
+    if(old&&restore?.id===old&&flow.pool.includes(old)&&!flow.photos.includes(old)){
+      if(flow.photos.length<FLOW_MAX||nextWasPlaced){
+        flow.photos.splice(clamp(restore.index,0,flow.photos.length),0,old);
+      }else{
+        toast('以前の背景写真は候補に戻りました（配置は'+FLOW_MAX+'枚まで）');
+      }
+    }
+    flow.bg=clearing?null:id;flow.bgRestore=null;
+    if(!clearing){
+      const index=flow.photos.indexOf(id);
+      if(index>=0){flow.photos.splice(index,1);flow.bgRestore={id,index}}
+    }
+    flowReconcile();return true;
+  }
+  // Layout-first retains its exact slot-count semantics.
+  flow.bgRestore=null;
+  if(clearing){flow.bg=null;return true}
   flow.bg=id;
-  // A background is an independent role. Tapping its photo tile afterwards permits reuse.
   const i=flow.photos.indexOf(id);if(i>=0)flow.photos.splice(i,1);
   flowReconcile();return true;
 }
@@ -130,11 +155,14 @@ function flowRemovePhoto(id){
   if(flow.busy||!flow.pool.includes(id))return false;
   flow.pool=flow.pool.filter(p=>p!==id);
   flow.photos=flow.photos.filter(p=>p!==id);
-  if(flow.bg===id)flow.bg=null;
+  if(flow.bg===id){flow.bg=null;flow.bgRestore=null;}
   // Keep deleted candidates in memory until the project opens, so undo is lossless.
   flowReconcile();return true;
 }
 function flowGalleryOrder(){
+  // Keep the source gallery stable when choosing/removing roles in photo-first;
+  // the numeric badges always indicate the current placement order.
+  if(flow.order==='photos')return flow.pool.slice();
   return [...flow.photos,...flow.pool.filter(id=>!flow.photos.includes(id))];
 }
 function flowDraft(){
@@ -146,7 +174,12 @@ function flowDraft(){
   d.background.mode=flow.bg?'photo':'color';d.background.image=flow.bg;
   // If a full-bleed grid would hide the chosen background entirely, reveal it with a
   // small initial outer margin. It remains adjustable (including zero) in the editor.
-  if(flow.bg&&!t.free)d.outer=2;
+  if(flow.bg&&!t.free){
+    // An intentionally visible background while choosing photos, not a
+    // change to the final template's existing margin defaults.
+    d.outer=t.provisional?8:2;
+    if(t.provisional)d.gap=2;
+  }
   return d;
 }
 const FLOW_ICONS={"reset": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 4l-4 4 4 4 M8 8h4a6 6 0 1 1-6 6\"/></svg>", "undo": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12\"/></svg>", "redo": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12\" transform=\"translate(24 0) scale(-1 1)\"/></svg>", "full": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3H3v5 M16 3h5v5 M21 16v5h-5 M3 16v5h5\"/></svg>"};
@@ -247,7 +280,7 @@ function flowPhotoHTML(){
       '<button class="bg-pick" data-flow-bg="'+key+'" aria-pressed="'+bg+'" aria-label="'+(bg?'背景指定を解除':'背景に指定')+'" '+(flow.busy?'disabled':'')+'>'+(bg?'背景 ✓':'背景')+'</button></div></div>';
   }).join('');
   const add='<button class="flow-add-tile" data-flow-import="yes" aria-label="写真を追加" title="写真を追加" '+(flow.busy?'disabled':'')+'><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 7v18M7 16h18"/></svg></button>';
-  return preview+'<div class="flow-gallery-scroll" id="flowGalleryScroll"><div class="flow-gallery">'+cards+add+'</div>'+
+  return preview+'<div class="flow-gallery-scroll'+(flow.order==='photos'?' flow-photo-first':'')+'" id="flowGalleryScroll"><div class="flow-gallery">'+cards+add+'</div>'+
     (flow.busy?'<div class="flow-busy" role="status">写真を読み込んでいます…</div>':'')+'</div>';
 }
 function flowRender(){
@@ -267,11 +300,11 @@ function flowRender(){
     const exact=flow.order==='layouts';
     $('flowNext').textContent=exact?'編集画面へ':'レイアウトを選択';
     $('flowNext').disabled=flow.busy||flow.photos.length===0||(exact&&(!selected||flow.photos.length!==selected.rects.length));
-    $('flowStatus').textContent=(exact?'配置写真 ':'仮配置 ')+flow.photos.length+(exact?' / '+flowLimit():'')+'枚　・　背景 '+(flow.bg?'1枚':'なし');
+    $('flowStatus').textContent=(exact?'配置写真 ':'仮配置 ')+flow.photos.length+(exact?' / '+flowLimit():'')+'枚　・　背景 '+(flow.bg?'1枚':'なし')+(flow.order==='photos'&&flow.bg&&!flow.photos.length?'（配置写真を選択）':'');
   }else{
     $('flowNext').textContent=flow.order==='photos'?'編集画面へ':selected?'写真を選択（'+selected.rects.length+'枚）':'写真を選択';
     $('flowNext').disabled=flow.busy||!selected||(flow.order==='photos'&&selected.rects.length!==flow.photos.length);
-    $('flowStatus').textContent=selected?flowRatioText()+' ・ '+selected.name+' ・ '+selected.rects.length+'枚':'出力比率とレイアウトを選択してください';
+    $('flowStatus').textContent=(selected?flowRatioText()+' ・ '+selected.name+' ・ '+selected.rects.length+'枚':'出力比率とレイアウトを選択してください')+(flow.order==='photos'&&flow.bg?' ・ 背景1枚':'');
   }
   // Measure only after the footer is populated and the fixed grid is complete.
   if(hasPreview)flowPaintPreview();
@@ -316,7 +349,7 @@ function flowFinish(){
   for(const id of flowOwned)if(!keep.has(id)){const item=imageStore.get(id);if(item?.url)URL.revokeObjectURL(item.url);imageStore.delete(id)}
   flowOwned.clear();flowResetHistory();state=d;selectedSlot=0;selectedText=0;chosenPhoto=null;history=[];historyIndex=-1;
   filter='auto';category='ALL';expanded=true;$('countFilter').value='auto';
-  $('zoom').value=100;checkpoint();
+  mainPreviewPan=[0,0];$('zoom').value=100;checkpoint();
   flow.phase='editor';flowSetScrollLock(false);flowObserveStages();$('startFlow').hidden=true;$('mainEditor').hidden=false;
   refresh();flowScrollTop();
   return true;
@@ -489,6 +522,7 @@ $('startFlow').addEventListener('change',e=>{
 $('flowBack').onclick=flowBack;$('flowNext').onclick=flowNext;
 $('newProject').onclick=()=>{
   if(loading||$('editor').open||$('saveDialog').open)return;
+  mainPreviewCancel();
   if((state.photos.length||state.background.image)&&!confirm('編集中の作品を閉じて新規作成しますか？ 保存していない画像は失われます。'))return;
   for(const item of imageStore.values())if(item.url)URL.revokeObjectURL(item.url);imageStore.clear();
   if(savedURL){URL.revokeObjectURL(savedURL);savedURL=null;savedFile=null}

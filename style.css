@@ -187,3 +187,13 @@ h1,.flow-brand h1{font-weight:700;text-shadow:none;filter:none;opacity:1;transfo
 
 /* 1.2.1: the fixed preparation grid is defined in index.html as critical CSS. */
 .flow-gallery-scroll,.layout-preview-step .flow-layout-scroll{min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto}
+
+/* 1.2.2: use the preparation gesture surfaces/overlays in the main preview. */
+#mainEditor .preview{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#stage{position:relative;overflow:hidden;contain:size layout paint;touch-action:none}
+#stage #preview{position:absolute;left:50%;top:50%;transform-origin:center;touch-action:none;cursor:grab}
+#stage .flow-cell-outline,#stage .flow-cell-ghost{pointer-events:none;-webkit-user-select:none;user-select:none}
+
+/* 1.2.3: compact, stable background selection in the photo-first gallery. */
+.photo-step .flow-photo-first .flow-thumb-frame .bg-pick{min-height:24px;padding:2px 5px;touch-action:manipulation}
+.photo-step .flow-photo-first .flow-thumb-frame .bg-pick[aria-pressed=true]{background:#efcce0;color:#703e59;border-color:#fff}

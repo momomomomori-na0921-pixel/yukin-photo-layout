@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id), clone=x=>JSON.parse(JSON.stringify(x)), clamp=(n,a,b)=>Math.min(b,Math.max(a,n)), uid=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const imageStore=new Map();let state, selectedSlot=0, selectedText=0, filter='all', category='ALL', expanded=false, editorMode='text', editorTool='size', editorStart=null, editorHistoryStart=0, fullZoom=100, fullPan=[0,0], editZoom=100, chosenPhoto=null, savedURL=null,savedFile=null, history=[],historyIndex=-1, loading=false;let toastTimer;
+let mainPreviewPan=[0,0];
 const fonts=[['system-ui','スタンダード'],['Hiragino Sans','ヒラギノ角ゴ'],['Hiragino Mincho ProN','ヒラギノ明朝'],['Yu Mincho','游明朝'],['serif','明朝・セリフ'],['YFabril','Abril Fatface'],['YFbangers','Bangers'],['YFbebas','Bebas Neue'],['YFboogaloo','Boogaloo'],['YFcoiny','Coiny'],['YFdseg','DSEG'],['YFreenie','Reenie Beanie'],['YFschoolbell','Schoolbell'],['YFshadows','Shadows Into Light'],['YFzeyada','Zeyada']];
 const cropDefaults=()=>({zoom:1,px:0,py:0,angle:0,flipX:false,flipY:false,opacity:100,visible:true});
 const textDefaults=()=>({id:uid(),text:'',x:50,y:50,size:8,rotation:0,font:'YFreenie',color:'#ffffff',opacity:100,weight:'400',align:'center',vertical:false,lineHeight:115,spacing:0,shadow:false,shadowColor:'#000000',shadowBlur:15,shadowOpacity:40,visible:true});
@@ -32,7 +33,20 @@ function drawSignature(ctx,w,h){let s=state.signature,img=s&&imageStore.get(s.ph
 function drawSelection(ctx,w,h,mode){ctx.save();ctx.strokeStyle='#8bd5ed';ctx.lineWidth=Math.max(2,Math.min(w,h)/250);ctx.setLineDash([Math.min(w,h)/85,Math.min(w,h)/130]);if(mode==='photo'){let s=state.slots[selectedSlot];if(s&&s.visible){let r=slotRect(s,w,h);ctx.translate(r.x+r.w/2,r.y+r.h/2);ctx.rotate(s.rotation*Math.PI/180);shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.stroke()}}else if(mode==='text'){let t=state.texts[selectedText];if(t?.visible&&t.text){let m=textMetrics(ctx,t,w,h);ctx.translate(t.x*w/100,t.y*h/100);ctx.rotate(t.rotation*Math.PI/180);ctx.strokeRect(-m.width/2-6,-m.height/2-6,m.width+12,m.height+12)}}ctx.restore()}
 function paint(canvas,long,preview=false,mode=null){let [w,h]=dims(long);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}let ctx=canvas.getContext('2d',{alpha:false});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';drawBackground(ctx,w,h);state.slots.forEach((s,i)=>drawSlot(ctx,s,i,w,h,preview));state.texts.forEach(t=>drawText(ctx,t,w,h));drawSignature(ctx,w,h);if(mode)drawSelection(ctx,w,h,mode)}
 function fit(canvas,container,zoom=100){let w=container.clientWidth,h=container.clientHeight;if(!w||!h)return;let r=ratio(),cw=Math.min(w-12,(h-12)*r),ch=cw/r;canvas.style.width=Math.max(1,cw*zoom/100)+'px';canvas.style.height=Math.max(1,ch*zoom/100)+'px'}
-function drawAll(){paint($('preview'),1000,true);fit($('preview'),$('stage'),+$('zoom').value);if($('fullDialog').open){paint($('fullCanvas'),1600,false);fit($('fullCanvas'),$('fullStage'),100);$('fullCanvas').style.transform='translate('+fullPan[0]+'px,'+fullPan[1]+'px) scale('+fullZoom/100+')'}if($('editor').open){paint($('editCanvas'),1200,true,editorMode);fit($('editCanvas'),$('editStage'),100);$('editCanvas').style.transform='scale('+editZoom/100+')'}let [w,h]=dims(state.resolution);$('info').textContent=(state.ratio==='custom'?state.customW+':'+state.customH:state.ratio)+' · '+w+' × '+h+' px';$('fillInfo').textContent=state.slots.filter(s=>s.photo&&s.visible).length+' / '+state.slots.length+' コマ';$('zoomReset').textContent=$('zoom').value+'%';$('editorZoomReset').textContent=editZoom+'%';$('fullZoomReset').textContent=fullZoom+'%'}
+function applyMainPreviewView(){
+  const c=$('preview'),stage=$('stage'),w=stage.clientWidth,h=stage.clientHeight,r=c.width/c.height;
+  const z=clamp(Math.round(Number($('zoom').value)||100),100,500),k=z/100;
+  $('zoom').value=String(z);$('zoomReset').textContent=z+'%';
+  if(z===100)mainPreviewPan=[0,0];
+  if(!w||!h||!Number.isFinite(r)||r<=0)return;
+  const cw=Math.min(Math.max(1,w-12),Math.max(1,h-12)*r),ch=cw/r;
+  const dx=Math.max(0,(cw*k-w)/2),dy=Math.max(0,(ch*k-h)/2);
+  mainPreviewPan=[clamp(mainPreviewPan[0],-dx,dx),clamp(mainPreviewPan[1],-dy,dy)];
+  c.style.width=cw+'px';c.style.height=ch+'px';
+  c.style.transform='translate(-50%,-50%) translate('+mainPreviewPan[0]+'px,'+mainPreviewPan[1]+'px) scale('+k+')';
+}
+function setMainPreviewZoom(value){$('zoom').value=String(clamp(Math.round(Number(value)||100),100,500));applyMainPreviewView()}
+function drawAll(){paint($('preview'),1000,true);applyMainPreviewView();if($('fullDialog').open){paint($('fullCanvas'),1600,false);fit($('fullCanvas'),$('fullStage'),100);$('fullCanvas').style.transform='translate('+fullPan[0]+'px,'+fullPan[1]+'px) scale('+fullZoom/100+')'}if($('editor').open){paint($('editCanvas'),1200,true,editorMode);fit($('editCanvas'),$('editStage'),100);$('editCanvas').style.transform='scale('+editZoom/100+')'}let [w,h]=dims(state.resolution);$('info').textContent=(state.ratio==='custom'?state.customW+':'+state.customH:state.ratio)+' · '+w+' × '+h+' px';$('fillInfo').textContent=state.slots.filter(s=>s.photo&&s.visible).length+' / '+state.slots.length+' コマ';$('zoomReset').textContent=$('zoom').value+'%';$('editorZoomReset').textContent=editZoom+'%';$('fullZoomReset').textContent=fullZoom+'%'}
 function currentT(){return TEMPLATES.find(t=>t.id===state.template)}
 function thumbHTML(t,aspect=ratio()){
   const h=100/aspect,pad=Math.min(100,h)*.009,colors=['#b2cad6','#91aebf','#c8c9db','#b4c0cc','#d2c6d5','#9bbcc9'];
@@ -78,7 +92,7 @@ async function handleFiles(files,target){if(loading)return;loading=true;let ids=
 function removePhoto(id){mutate(()=>{state.photos=state.photos.filter(x=>x!==id);state.slots.forEach(s=>{if(s.photo===id)s.photo=null});if(state.background.image===id)state.background.image=null;if(chosenPhoto===id)chosenPhoto=null})}
 function addSlot(){mutate(()=>{state.slots.push({id:uid(),x:25,y:25,w:50,h:50,initialRect:{x:25,y:25,w:50,h:50},photo:state.photos.find(p=>!state.slots.some(s=>s.photo===p))||state.photos[0]||null,shape:'rect',frame:'none',free:true,rotation:0,...cropDefaults()});selectedSlot=state.slots.length-1});openEditor('photo')}
 function flip(axis){mutate(()=>state.slots.forEach((s,i)=>{if(!s.initialRect)s.initialRect={x:sliderDefault('slots.'+i+'.x',0),y:sliderDefault('slots.'+i+'.y',0),w:sliderDefault('slots.'+i+'.w',50),h:sliderDefault('slots.'+i+'.h',50)};if(axis==='x'){s.x=100-s.x-s.w;s.initialRect.x=100-s.initialRect.x-s.initialRect.w}else{s.y=100-s.y-s.h;s.initialRect.y=100-s.initialRect.y-s.initialRect.h}}))}
-function openEditor(mode){editorMode=mode;editorTool=mode==='text'?'size':'zoom';editorStart=JSON.stringify(state);editorHistoryStart=historyIndex;editZoom=100;$('editorZoom').value=100;$('editorTitle').textContent=mode==='text'?'テキスト編集':'写真・コマ編集';if(mode==='text'&&!state.texts.length){state.texts.push(textDefaults());selectedText=0;checkpoint()}$('editor').showModal();renderEditor();drawAll()}
+function openEditor(mode){mainPreviewCancel();editorMode=mode;editorTool=mode==='text'?'size':'zoom';editorStart=JSON.stringify(state);editorHistoryStart=historyIndex;editZoom=100;$('editorZoom').value=100;$('editorTitle').textContent=mode==='text'?'テキスト編集':'写真・コマ編集';if(mode==='text'&&!state.texts.length){state.texts.push(textDefaults());selectedText=0;checkpoint()}$('editor').showModal();renderEditor();drawAll()}
 function renderEditor(){let isText=editorMode==='text',arr=isText?state.texts:state.slots,index=isText?selectedText:selectedSlot,obj=arr[index];$('editorSlots').innerHTML=arr.map((t,i)=>'<button data-editor-index="'+i+'" aria-pressed="'+(i===index)+'">'+(isText?'テキスト ':'コマ ')+(i+1)+'</button>').join('')+(isText?'<button data-editor-add="true">＋</button>':'');let tools=isText?[['input','Aa','入力'],['font','F','フォント'],['size','↔','サイズ'],['color','◉','色'],['weight','B','太さ'],['space','≡','間隔'],['rotate','↻','回転'],['position','✥','位置'],['shadow','◐','影']]:[['zoom','↔','拡大'],['position','✥','位置'],['rotate','↻','回転'],['frame','▣','コマ'],['shape','◯','形状'],['opacity','◐','透明度']];$('editorTools').innerHTML=tools.map(([id,ico,n])=>'<button data-editor-tool="'+id+'" aria-pressed="'+(id===editorTool)+'"><b>'+ico+'</b>'+n+'</button>').join('');$('toggleVisible').textContent=obj?.visible?'表示':'非表示';$('toggleVisible').setAttribute('aria-pressed',!!obj?.visible);$('editorDelete').disabled=!obj;renderEditorControls()}
 function renderEditorControls(){let isText=editorMode==='text',obj=isText?state.texts[selectedText]:state.slots[selectedSlot],p=isText?'texts.'+selectedText+'.':'slots.'+selectedSlot+'.',html='';if(!obj){$('editorControls').innerHTML='';return}
 if(isText){switch(editorTool){case'input':html='<button data-editor-input="true" style="width:100%">文字を入力・変更</button>';break;case'font':html=selectControl(p+'font','フォント',fonts)+check(p+'vertical','縦書き');break;case'size':html=slider(p+'size','文字サイズ',.5,50,.1,'%',8);break;case'color':html=color(p+'color','文字色')+slider(p+'opacity','透明度',0,100,1,'%',100);break;case'weight':html=selectControl(p+'weight','太さ',[['300','細い'],['400','標準'],['600','やや太い'],['700','太い'],['900','極太']]);break;case'space':html=slider(p+'spacing','文字間隔',-30,150,1,'%',0)+slider(p+'lineHeight','行間',50,250,1,'%',115)+selectControl(p+'align','揃え',[['left','左揃え'],['center','中央'],['right','右揃え']]);break;case'rotate':html=slider(p+'rotation','回転',-180,180,1,'°',0);break;case'position':html=slider(p+'x','左右位置',-20,120,.1,'%',50)+slider(p+'y','上下位置',-20,120,.1,'%',50);break;case'shadow':html=check(p+'shadow','ドロップシャドウ')+color(p+'shadowColor','影色')+slider(p+'shadowBlur','ぼかし',0,100,1,'%',15)+slider(p+'shadowOpacity','濃さ',0,100,1,'%',40);break}}else{switch(editorTool){case'zoom':html=slider(p+'zoom','写真の拡大',1,5,.01,'倍',1);break;case'position':html=slider(p+'px','写真の左右位置',-100,100,1,'%',0)+slider(p+'py','写真の上下位置',-100,100,1,'%',0);break;case'rotate':html=slider(p+'angle','写真の回転',-180,180,1,'°',0)+'<div class="row">'+check(p+'flipX','左右反転')+check(p+'flipY','上下反転')+'</div>';break;case'frame':html=check(p+'free','ドラッグでコマを移動')+slider(p+'x','コマの左右位置',-100,100,.1,'%',0)+slider(p+'y','コマの上下位置',-100,100,.1,'%',0)+slider(p+'w','コマの幅',2,150,.1,'%',50)+slider(p+'h','コマの高さ',2,150,.1,'%',50)+slider(p+'rotation','コマの回転',-180,180,1,'°',0);break;case'shape':html=selectControl(p+'shape','切り抜き形状',[['rect','長方形'],['round','角丸'],['circle','円形（真円）'],['ellipse','楕円']])+selectControl(p+'frame','フレーム',[['none','なし'],['paper','白'],['classic','アンティーク風'],['film','フィルム風'],['lace','点線風']]);break;case'opacity':html=slider(p+'opacity','透明度',0,100,1,'%',100);break}}
@@ -94,7 +108,147 @@ $('editCanvas').addEventListener('pointerdown',e=>{e.preventDefault();$('editCan
 $('editCanvas').addEventListener('pointermove',e=>{if(!pts.has(e.pointerId)||!gesture)return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});let p=[...pts.values()],a=gesture.p,initial=gesture.initial,obj=editorMode==='text'?state.texts[selectedText]:state.slots[selectedSlot];if(!obj||p.length!==a.length)return;let rect=$('editCanvas').getBoundingClientRect(),cent=z=>z.reduce((v,q)=>[v[0]+q.x/z.length,v[1]+q.y/z.length],[0,0]),c=cent(p),d=cent(a),dx=(c[0]-d[0])/rect.width*100,dy=(c[1]-d[1])/rect.height*100;if(Math.abs(dx)+Math.abs(dy)>.2||p.length>1)gesture.moved=true;let scale=1,rot=0;if(p.length>=2){let len=z=>Math.hypot(z[1].x-z[0].x,z[1].y-z[0].y),ang=z=>Math.atan2(z[1].y-z[0].y,z[1].x-z[0].x);scale=len(p)/Math.max(1,len(a));rot=(ang(p)-ang(a))*180/Math.PI}if(editorMode==='text'){obj.x=clamp(initial.x+dx,-20,120);obj.y=clamp(initial.y+dy,-20,120);obj.size=clamp(initial.size*scale,.5,50);obj.rotation=((initial.rotation+rot+540)%360)-180}else if(editorTool==='frame'&&obj.free){obj.x=clamp(initial.x+dx,-100,100);obj.y=clamp(initial.y+dy,-100,100);obj.w=clamp(initial.w*scale,2,150);obj.h=clamp(initial.h*scale,2,150);obj.rotation=((initial.rotation+rot+540)%360)-180}else{let r=slotRect(obj,$('editCanvas').width,$('editCanvas').height);obj.px=clamp(initial.px+dx*$('editCanvas').width/r.w,-100,100);obj.py=clamp(initial.py+dy*$('editCanvas').height/r.h,-100,100);obj.zoom=clamp(initial.zoom*scale,1,5);obj.angle=((initial.angle+rot+540)%360)-180}drawAll()});
 function endGesture(e){if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);let wasMoved=gesture?.moved;if(pts.size){checkpoint();beginGesture();return}if(wasMoved){checkpoint();renderEditorControls();lastTap=0}else if(editorMode==='text'&&e.type==='pointerup'){let now=Date.now();if(now-lastTap<320&&lastPos&&Math.hypot(e.clientX-lastPos[0],e.clientY-lastPos[1])<35){textInput();lastTap=0}else{lastTap=now;lastPos=[e.clientX,e.clientY]}}gesture=null}
 $('editCanvas').addEventListener('pointerup',endGesture);$('editCanvas').addEventListener('pointercancel',endGesture);
-$('preview').addEventListener('click',e=>{let i=hitSlot(...local(e,$('preview')));if(i<0)return;selectedSlot=i;if(chosenPhoto){mutate(()=>{state.slots[i].photo=chosenPhoto;chosenPhoto=null});toast('写真を配置しました')}else{photoControls();openEditor('photo')}});$('thumbs').addEventListener('click',e=>{let del=e.target.closest('[data-remove]');if(del){removePhoto(del.dataset.remove);return}let t=e.target.closest('[data-photo]');if(t){chosenPhoto=chosenPhoto===t.dataset.photo?null:t.dataset.photo;renderThumbs();toast(chosenPhoto?'配置するコマをタップ':'写真の選択を解除')}});
+// Main editing preview: view gestures never change the project or page zoom.
+// A short tap retains the existing individual-photo editor. Holding a photo
+// and dropping it onto another visible slot uses the same swap as the controls.
+const MAIN_PREVIEW_HOLD=350,MAIN_PREVIEW_SLOP=10;
+let mainPreviewGesture=null;
+function mainPreviewHit(x,y){
+  const stage=$('stage').getBoundingClientRect(),canvas=$('preview'),b=canvas.getBoundingClientRect();
+  if(!b.width||!b.height||x<stage.left||x>stage.right||y<stage.top||y>stage.bottom)return -1;
+  const nx=(x-b.left)/b.width,ny=(y-b.top)/b.height;
+  if(nx<0||nx>1||ny<0||ny>1)return -1;
+  return hitSlot(nx,ny,canvas);
+}
+function mainPreviewTap(x,y){
+  if(loading||$('mainEditor').hidden||$('editor').open||$('fullDialog').open)return false;
+  const i=mainPreviewHit(x,y);if(i<0)return false;
+  selectedSlot=i;
+  if(chosenPhoto){mutate(()=>{state.slots[i].photo=chosenPhoto;chosenPhoto=null});toast('写真を配置しました')}
+  else{photoControls();openEditor('photo')}
+  return true;
+}
+function mainPreviewSwap(from,to){
+  const a=state.slots[from],b=state.slots[to];
+  if(loading||!a?.photo||!a.visible||!b?.visible||from===to||a.photo===b.photo)return false;
+  // Template geometry, per-slot edit settings, background and the imported
+  // photo list are unchanged, just as with the existing swap command.
+  checkpoint();
+  mutate(()=>{[a.photo,b.photo]=[b.photo,a.photo];selectedSlot=to;chosenPhoto=null});
+  return true;
+}
+function mainPreviewClearHold(g){if(g.timer!==null){clearTimeout(g.timer);g.timer=null}}
+function mainPreviewRemoveOverlay(g){g.ghost?.remove();g.sourceBox?.remove();g.targetBox?.remove();g.ghost=g.sourceBox=g.targetBox=null}
+function mainPreviewCancel(){
+  const g=mainPreviewGesture;if(!g)return;
+  mainPreviewGesture=null;mainPreviewClearHold(g);mainPreviewRemoveOverlay(g);
+  for(const id of g.points.keys())if(typeof id==='number')try{$('stage').releasePointerCapture?.(id)}catch{}
+}
+function mainPreviewOutline(el,i){
+  if(!el)return;
+  const s=state.slots[i],canvas=$('preview'),cb=canvas.getBoundingClientRect(),sb=$('stage').getBoundingClientRect();
+  if(!s?.visible||!cb.width||!cb.height){el.hidden=true;return}
+  const r=slotRect(s,canvas.width,canvas.height),kx=cb.width/canvas.width,ky=cb.height/canvas.height;
+  el.hidden=false;Object.assign(el.style,{left:(cb.left-sb.left+r.x*kx)+'px',top:(cb.top-sb.top+r.y*ky)+'px',width:r.w*kx+'px',height:r.h*ky+'px',borderRadius:s.shape==='circle'||s.shape==='ellipse'?'50%':s.shape==='round'?'13%':'2px',transform:'rotate('+s.rotation+'deg)'});
+}
+function mainPreviewDragPosition(g,x,y){
+  const sb=$('stage').getBoundingClientRect(),target=mainPreviewHit(x,y);
+  g.target=target;
+  if(g.ghost){g.ghost.style.left=(x-sb.left-g.ghost.offsetWidth/2)+'px';g.ghost.style.top=(y-sb.top-g.ghost.offsetHeight/2)+'px'}
+  mainPreviewOutline(g.targetBox,target===g.source?-1:target);
+}
+function mainPreviewActivateHold(g){
+  if(mainPreviewGesture!==g||g.points.size!==1||g.mode!=='pending'||loading||!state.slots[g.source]?.photo||state.slots[g.source].photo!==g.photo)return false;
+  mainPreviewClearHold(g);g.mode='drag';
+  const make=cls=>{const el=document.createElement('div');el.className=cls;el.setAttribute('aria-hidden','true');$('stage').appendChild(el);return el};
+  g.sourceBox=make('flow-cell-outline flow-cell-source');g.targetBox=make('flow-cell-outline flow-cell-target');
+  mainPreviewOutline(g.sourceBox,g.source);
+  g.ghost=make('flow-cell-ghost');
+  const slot=state.slots[g.source],canvas=$('preview'),r=slotRect(slot,canvas.width,canvas.height),ratio=r.w/r.h;
+  Object.assign(g.ghost.style,{width:Math.max(32,Math.min(108,108*ratio))+'px',height:Math.max(32,Math.min(108,108/ratio))+'px',borderRadius:slot.shape==='circle'||slot.shape==='ellipse'?'50%':'5px'});
+  const img=document.createElement('img');img.src=imageStore.get(g.photo)?.url||'';img.alt='';img.draggable=false;g.ghost.appendChild(img);
+  const [x,y]=[...g.points.values()][0];mainPreviewDragPosition(g,x,y);return true;
+}
+function mainPreviewBaseline(g){
+  g.baseline={zoom:Number($('zoom').value)||100,pan:[...mainPreviewPan],points:[...g.points.values()].map(p=>[...p])};
+}
+function mainPreviewDown(id,x,y){
+  if(loading||$('mainEditor').hidden||$('editor').open||$('fullDialog').open)return false;
+  if(!mainPreviewGesture){
+    const source=mainPreviewHit(x,y);
+    mainPreviewGesture={points:new Map(),mode:'pending',source,photo:state.slots[source]?.photo,timer:null,ghost:null,sourceBox:null,targetBox:null,target:-1,started:Date.now()};
+    window.getSelection?.()?.removeAllRanges();
+  }
+  const g=mainPreviewGesture;if(g.points.has(id))return false;
+  g.points.set(id,[x,y]);mainPreviewBaseline(g);
+  if(g.points.size===1){if(g.photo&&state.slots.length>1)g.timer=setTimeout(()=>mainPreviewActivateHold(g),MAIN_PREVIEW_HOLD)}
+  else{mainPreviewClearHold(g);mainPreviewRemoveOverlay(g);g.mode='pan'}
+  return true;
+}
+const mainPreviewCenter=points=>points.reduce((p,q)=>[p[0]+q[0]/points.length,p[1]+q[1]/points.length],[0,0]);
+function mainPreviewMove(id,x,y){
+  const g=mainPreviewGesture;if(!g||!g.points.has(id))return false;
+  g.points.set(id,[x,y]);
+  if(g.mode==='drag'){mainPreviewDragPosition(g,x,y);return true}
+  const a=[...g.points.values()],b=g.baseline.points;
+  if(g.mode==='pending'&&Math.hypot(a[0][0]-b[0][0],a[0][1]-b[0][1])>MAIN_PREVIEW_SLOP){mainPreviewClearHold(g);g.mode='pan'}
+  if(g.mode==='pan'&&a.length===b.length){
+    const p=mainPreviewCenter(a),q=mainPreviewCenter(b),base=g.baseline;
+    let z=base.zoom;
+    if(a.length>1){const dist=v=>Math.hypot(v[0][0]-v[1][0],v[0][1]-v[1][1]);z=clamp(base.zoom*dist(a)/Math.max(1,dist(b)),100,500)}
+    // Keep the point between the fingers anchored during a pinch.
+    const stage=$('stage').getBoundingClientRect(),cx=stage.left+stage.width/2,cy=stage.top+stage.height/2,k=Math.round(z)/base.zoom;
+    mainPreviewPan=[p[0]-cx+(base.pan[0]+cx-q[0])*k,p[1]-cy+(base.pan[1]+cy-q[1])*k];
+    setMainPreviewZoom(z);
+  }
+  return true;
+}
+function mainPreviewEnd(id,x,y,commit=true){
+  const g=mainPreviewGesture;if(!g||!g.points.has(id))return false;
+  if(!commit){mainPreviewCancel();return false}
+  if(g.mode==='drag'){
+    const to=mainPreviewHit(x,y),from=g.source,same=state.slots[from]?.photo===g.photo;
+    mainPreviewCancel();if(same&&to>=0)mainPreviewSwap(from,to);
+  }else{
+    mainPreviewClearHold(g);g.points.delete(id);
+    if(g.points.size){g.mode='pan';mainPreviewBaseline(g)}
+    else{
+      const tap=g.mode==='pending'&&Date.now()-g.started<MAIN_PREVIEW_HOLD&&Math.hypot(x-g.baseline.points[0][0],y-g.baseline.points[0][1])<=MAIN_PREVIEW_SLOP;
+      mainPreviewCancel();if(tap)mainPreviewTap(x,y);
+    }
+  }
+  return true;
+}
+// Native touch handling on iPhone: cancelling touchstart/move plus touch-action
+// prevents Safari from zooming the document or selecting surrounding text.
+const mainPreviewTouch='ontouchstart' in window,mainStage=$('stage');
+const mainPointer=e=>!(mainPreviewTouch&&e.pointerType==='touch');
+mainStage.addEventListener('pointerdown',e=>{
+  if(!mainPointer(e)||e.button>0)return;
+  if(mainPreviewDown(e.pointerId,e.clientX,e.clientY)){if(e.cancelable)e.preventDefault();try{mainStage.setPointerCapture(e.pointerId)}catch{}}
+});
+mainStage.addEventListener('pointermove',e=>{if(mainPointer(e)&&mainPreviewMove(e.pointerId,e.clientX,e.clientY)&&e.cancelable)e.preventDefault()});
+mainStage.addEventListener('pointerup',e=>{if(mainPointer(e)&&mainPreviewEnd(e.pointerId,e.clientX,e.clientY)&&e.cancelable)e.preventDefault()});
+mainStage.addEventListener('pointercancel',e=>{if(mainPointer(e)&&mainPreviewGesture?.points.has(e.pointerId))mainPreviewCancel()});
+mainStage.addEventListener('lostpointercapture',e=>{if(mainPreviewGesture?.points.has(e.pointerId))mainPreviewCancel()});
+if(mainPreviewTouch){
+  const opts={passive:false};
+  mainStage.addEventListener('touchstart',e=>{if(e.cancelable)e.preventDefault();for(const t of e.changedTouches)mainPreviewDown('touch'+t.identifier,t.clientX,t.clientY)},opts);
+  mainStage.addEventListener('touchmove',e=>{if(e.cancelable)e.preventDefault();for(const t of e.changedTouches)mainPreviewMove('touch'+t.identifier,t.clientX,t.clientY)},opts);
+  mainStage.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault();for(const t of e.changedTouches)mainPreviewEnd('touch'+t.identifier,t.clientX,t.clientY)},opts);
+  mainStage.addEventListener('touchcancel',e=>{if(e.cancelable)e.preventDefault();mainPreviewCancel()},opts);
+}
+for(const type of ['gesturestart','gesturechange','gestureend']){
+  $('mainEditor').addEventListener(type,e=>{if(e.cancelable)e.preventDefault()},{passive:false});
+  // Some WebKit gesture events are delivered at the document, rather than
+  // the touch target. Block their page zoom while the normal editor is active.
+  document.addEventListener(type,e=>{
+    if(!$('mainEditor').hidden&&!$('editor').open&&!$('fullDialog').open&&!$('saveDialog').open&&!$('helpDialog').open&&e.cancelable)e.preventDefault();
+  },{capture:true,passive:false});
+}
+mainStage.addEventListener('contextmenu',e=>e.preventDefault());mainStage.addEventListener('selectstart',e=>e.preventDefault());mainStage.addEventListener('dragstart',e=>e.preventDefault());
+window.addEventListener('blur',mainPreviewCancel);window.addEventListener('resize',mainPreviewCancel);window.addEventListener('pagehide',mainPreviewCancel);
+$('thumbs').addEventListener('click',e=>{let del=e.target.closest('[data-remove]');if(del){removePhoto(del.dataset.remove);return}let t=e.target.closest('[data-photo]');if(t){chosenPhoto=chosenPhoto===t.dataset.photo?null:t.dataset.photo;renderThumbs();toast(chosenPhoto?'配置するコマをタップ':'写真の選択を解除')}});
 const storeKey='yukin-layout-presets-v1';function getPresets(){try{return JSON.parse(localStorage.getItem(storeKey)||'[]')}catch{return []}}function putPresets(p){try{localStorage.setItem(storeKey,JSON.stringify(p));return true}catch{toast('プリセットを保存できませんでした');return false}}
 function presetData(){let s=clone(state);s.photos=[];s.slots.forEach(t=>t.photo=null);s.background.image=null;s.signature=null;return s}
 function renderPresets(){let ps=getPresets();$('presets').innerHTML=ps.length?ps.map((p,i)=>'<div class="layer"><span>'+esc(p.name)+'</span><button data-preset="'+i+'">適用</button><button data-preset-del="'+i+'">削除</button></div>').join(''):'<small>保存したプリセットはありません</small>'}
@@ -111,7 +265,7 @@ function rangeKey(el){if(el?.type!=='range')return null;return el.dataset?.path|
 function resetRange(el){
   const key=rangeKey(el);if(!key)return;
   if(key==='flowZoom'||key==='flowFullZoom'){if(typeof flowSetZoom==='function')flowSetZoom(key==='flowFullZoom'?'full':'normal',100);return}
-  if(key==='zoom'){$('zoom').value='100';drawAll();return}
+  if(key==='zoom'){setMainPreviewZoom(100);return}
   if(key==='editorZoom'){editZoom=100;$('editorZoom').value='100';drawAll();return}
   const value=sliderDefault(key,Number(el.dataset.default));
   if(Number.isFinite(value)&&at(key)!==undefined)mutate(()=>setPath(key,value));
@@ -147,10 +301,10 @@ document.addEventListener('dblclick',e=>{const key=rangeKey(e.target);if(!key)re
 document.addEventListener('click',e=>{let b=e.target.closest('button,output');if(!b)return;let d=b.dataset;if(d.cat){category=d.cat;expanded=false;renderTemplates()}if(d.template){mutate(()=>fillSlots(TEMPLATES.find(t=>t.id===d.template)))}if(d.action)doAction(d.action);if(d.reset)mutate(()=>setPath(d.reset,sliderDefault(d.reset,Number(d.default))));if(d.layer)mutate(()=>setPath(d.layer+'.visible',!at(d.layer+'.visible')));if(d.moveLayer)moveLayer(d.moveLayer,+d.dir);if(d.editorIndex!==undefined){if(editorMode==='text')selectedText=+d.editorIndex;else selectedSlot=+d.editorIndex;renderEditor();drawAll()}if(d.editorAdd){mutate(()=>{state.texts.push(textDefaults());selectedText=state.texts.length-1});textInput()}if(d.editorTool){editorTool=d.editorTool;renderEditor();if(editorTool==='input')textInput()}if(d.editorInput)textInput();if(d.preset!==undefined)loadPreset(+d.preset);if(d.presetDel!==undefined){let p=getPresets();if(confirm('プリセットを削除しますか？')){p.splice(+d.presetDel,1);putPresets(p);renderPresets()}}});
 $('addPhotos').onclick=()=>$('file').click();[['file','photos'],['replaceFile','replace'],['bgFile','bg'],['signFile','sign']].forEach(([id,mode])=>$(id).onchange=e=>{let files=[...e.target.files];e.target.value='';handleFiles(files,mode)});
 $('ratio').onchange=e=>mutate(()=>state.ratio=e.target.value);['customW','customH'].forEach(id=>$(id).onchange=e=>mutate(()=>state[id]=clamp(+e.target.value||1,1,100)));$('countFilter').onchange=e=>{filter=e.target.value;expanded=false;renderTemplates()};$('showAll').onclick=()=>{expanded=!expanded;renderTemplates()};$('flipH').onclick=()=>flip('x');$('flipV').onclick=()=>flip('y');$('format').onchange=e=>mutate(()=>state.format=e.target.value);$('resolution').onchange=e=>mutate(()=>state.resolution=+e.target.value);
-$('undo').onclick=()=>undo(-1);$('redo').onclick=()=>undo(1);$('editorUndo').onclick=()=>undo(-1);$('editorRedo').onclick=()=>undo(1);$('reset').onclick=()=>{if(confirm('編集内容を初期化しますか？（読み込んだ写真は残します）'))mutate(()=>{let p=state.photos;state=base();state.photos=p;fillSlots(TEMPLATES.find(t=>t.id===state.template))})};$('zoom').oninput=drawAll;$('zoomReset').onclick=()=>{$('zoom').value=100;drawAll()};$('full').onclick=()=>{fullZoom=100;fullPan=[0,0];$('fullDialog').showModal();drawAll()};$('closeFull').onclick=()=>$('fullDialog').close();$('fullZoomReset').onclick=()=>{fullZoom=100;fullPan=[0,0];drawAll()};
+$('undo').onclick=()=>undo(-1);$('redo').onclick=()=>undo(1);$('editorUndo').onclick=()=>undo(-1);$('editorRedo').onclick=()=>undo(1);$('reset').onclick=()=>{if(confirm('編集内容を初期化しますか？（読み込んだ写真は残します）'))mutate(()=>{let p=state.photos;state=base();state.photos=p;fillSlots(TEMPLATES.find(t=>t.id===state.template))})};$('zoom').oninput=e=>{mainPreviewCancel();setMainPreviewZoom(e.target.value)};$('zoomReset').onclick=()=>{mainPreviewCancel();setMainPreviewZoom(100)};$('full').onclick=()=>{mainPreviewCancel();fullZoom=100;fullPan=[0,0];$('fullDialog').showModal();drawAll()};$('closeFull').onclick=()=>$('fullDialog').close();$('fullZoomReset').onclick=()=>{fullZoom=100;fullPan=[0,0];drawAll()};
 let fp=new Map(),fg=null;function fullStart(){let a=[...fp.values()];fg={a,zoom:fullZoom,pan:[...fullPan]}}$('fullStage').addEventListener('pointerdown',e=>{e.preventDefault();$('fullStage').setPointerCapture(e.pointerId);fp.set(e.pointerId,[e.clientX,e.clientY]);fullStart()});$('fullStage').addEventListener('pointermove',e=>{if(!fp.has(e.pointerId))return;fp.set(e.pointerId,[e.clientX,e.clientY]);let a=[...fp.values()];if(!fg||a.length!==fg.a.length)return;let c=z=>[z.reduce((s,p)=>s+p[0],0)/z.length,z.reduce((s,p)=>s+p[1],0)/z.length],p=c(a),q=c(fg.a);fullPan=[fg.pan[0]+p[0]-q[0],fg.pan[1]+p[1]-q[1]];if(a.length>1)fullZoom=clamp(fg.zoom*Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1])/Math.max(1,Math.hypot(fg.a[0][0]-fg.a[1][0],fg.a[0][1]-fg.a[1][1])),100,500);drawAll()});for(let evt of ['pointerup','pointercancel'])$('fullStage').addEventListener(evt,e=>{fp.delete(e.pointerId);if(fp.size)fullStart();else fg=null});$('fullStage').addEventListener('dblclick',()=>{$('fullZoomReset').click()});
 $('textOpen').onclick=()=>openEditor('text');$('editPhoto').onclick=()=>openEditor('photo');$('addSlot').onclick=addSlot;$('signAdd').onclick=()=>$('signFile').click();$('cancelEdit').onclick=()=>closeEditor(true);$('doneEdit').onclick=()=>closeEditor(false);$('editor').addEventListener('cancel',e=>{e.preventDefault();closeEditor(true)});$('editorZoom').oninput=e=>{editZoom=+e.target.value;drawAll()};$('editorZoomReset').onclick=()=>{editZoom=100;$('editorZoom').value=100;drawAll()};$('toggleVisible').onclick=()=>mutate(()=>{let t=editorMode==='text'?state.texts[selectedText]:state.slots[selectedSlot];if(t)t.visible=!t.visible});$('alignCenter').onclick=()=>mutate(()=>{if(editorMode==='text'){let t=state.texts[selectedText];if(t){t.x=50;t.y=50;t.align='center'}}else{let s=state.slots[selectedSlot];if(s){s.px=0;s.py=0;s.angle=0;s.zoom=1}}});$('editorDelete').onclick=()=>{if(editorMode==='text'){mutate(()=>{state.texts.splice(selectedText,1);if(!state.texts.length)state.texts.push(textDefaults())})}else doAction('slotDelete')};
 $('textInputCancel').onclick=()=>$('textInputDialog').close();$('textInputDone').onclick=()=>{let v=$('textInput').value;mutate(()=>state.texts[selectedText].text=v);$('textInputDialog').close();document.fonts.load(fontCSS(state.texts[selectedText],20)).then(drawAll).catch(()=>{})};
 $('presetSave').onclick=()=>{let n=prompt('プリセット名','マイデザイン');if(!n?.trim())return;let p=getPresets();p.push({name:n.trim(),data:presetData()});if(putPresets(p)){renderPresets();toast('保存完了')}};$('backup').onclick=()=>downloadBlob(new Blob([JSON.stringify({version:1,presets:getPresets()},null,2)],{type:'application/json'}),'YUKIN_LAYOUT_presets.json');$('restore').onclick=()=>$('restoreFile').click();$('restoreFile').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(!f)return;try{let data=JSON.parse(await f.text());if(!Array.isArray(data.presets)||data.presets.some(p=>typeof p.name!=='string'||!p.data||!Array.isArray(p.data.slots)||!Array.isArray(p.data.texts)||!p.data.background))throw Error();if(putPresets([...getPresets(),...data.presets])){renderPresets();toast('読み込み完了')}}catch{toast('プリセットファイルが正しくありません')}};
 $('export').onclick=()=>exportImage();$('share').onclick=()=>exportImage(true);$('download').onclick=()=>{if(savedFile)downloadBlob(savedFile,savedFile.name)};$('nativeShare').onclick=shareSaved;$('closeSave').onclick=()=>$('saveDialog').close();$('help').onclick=()=>$('helpDialog').showModal();$('closeHelp').onclick=()=>$('helpDialog').close();
-window.addEventListener('resize',drawAll);new ResizeObserver(()=>drawAll()).observe($('stage'));document.fonts.ready.then(drawAll);if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(console.warn);refresh();
+window.addEventListener('resize',drawAll);window.visualViewport?.addEventListener('resize',()=>{mainPreviewCancel();applyMainPreviewView()});new ResizeObserver(()=>{mainPreviewCancel();applyMainPreviewView()}).observe($('stage'));document.fonts.ready.then(drawAll);if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(console.warn);refresh();
