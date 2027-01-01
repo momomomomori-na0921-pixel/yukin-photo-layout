@@ -120,13 +120,17 @@ function compactMainHeading(){
   if(main.hidden||heading.hidden||window.scrollY<=0)return false;
   // In landscape the settings have their own scroll region; do not collapse.
   if(window.matchMedia?.('(orientation: landscape) and (max-height: 600px)').matches)return false;
-  if(heading.getBoundingClientRect().bottom>0)return false;
-  const workspace=$('mainWorkspace'),before=workspace.getBoundingClientRect().top;
+  // The sticky edge can be below the layout viewport's y=0 on iPhone PWA.
+  // Collapse only after the full heading has passed that visible edge.
+  const stickyTop=mainPreviewStickyTop();
+  if(heading.getBoundingClientRect().bottom>stickyTop)return false;
+  const workspace=$('mainWorkspace'),y=window.scrollY,before=workspace.getBoundingClientRect().top+y;
   $('miniHeadingActions').appendChild($('headingActions'));mini.hidden=false;heading.hidden=true;
-  // Compensate for the removed heading's complete layout height, including margin,
-  // rather than jumping content when the compact heading replaces it.
-  const after=workspace.getBoundingClientRect().top;
-  window.scrollTo(0,Math.max(0,window.scrollY+after-before));
+  // Measure document coordinates, not just viewport coordinates: WebKit can
+  // adjust scrollY when content above the scroll position disappears.
+  const after=workspace.getBoundingClientRect().top+window.scrollY;
+  const target=Math.max(0,y+after-before);
+  if(Math.abs(window.scrollY-target)>.5)window.scrollTo(0,target);
   return true;
 }
 window.addEventListener('scroll',compactMainHeading,{passive:true});
@@ -447,7 +451,7 @@ function flowFinish(){
   filter='auto';category='ALL';expanded=true;$('countFilter').value='auto';
   mainPreviewPan=[0,0];$('zoom').value=100;checkpoint();
   flowCloseFull();flowGestureCancel();flowReleaseBitmap('normal');flow.phase='editor';flowSetScrollLock(false);flowObserveStages();$('startFlow').hidden=true;$('mainEditor').hidden=false;resetMainHeading();
-  $('photosPanel').open=false;$('layoutPanel').open=false;$('fontLicensePanel').open=false;refresh();flowScrollTop();
+  $('photosPanel').open=false;$('layoutPanel').open=false;$('fontLicensePanel').open=false;resetPresetPanel(flow.order==='preset'?flow.presetIndex:-1);refresh();flowScrollTop();
   return true;
 }
 async function flowLoadFiles(files){

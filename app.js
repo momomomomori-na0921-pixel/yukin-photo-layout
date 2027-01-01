@@ -150,7 +150,43 @@ function mutate(fn,refreshAll=true){fn();checkpoint();refreshAll?refresh():drawA
 function toast(msg){$('toast').textContent=msg;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),1600)}
 function ratio(){let p=state.ratio==='custom'?[state.customW,state.customH]:state.ratio.split(':').map(Number);return clamp((+p[0]||4)/(+p[1]||5),.1,10)}
 function dims(long){let r=ratio();return r>=1?[Math.round(long),Math.max(1,Math.round(long/r))]:[Math.max(1,Math.round(long*r)),Math.round(long)]}
-function slotRect(s,w,h){let unit=Math.min(w,h)/100, m=state.outer*unit, gap=state.gap*unit;let aw=Math.max(1,w-2*m),ah=Math.max(1,h-2*m);let x=m+s.x/100*aw,y=m+s.y/100*ah,ww=s.w/100*aw,hh=s.h/100*ah;if(!s.free){let l=s.x>0.001?gap/2:0,t=s.y>0.001?gap/2:0,r=s.x+s.w<99.999?gap/2:0,b=s.y+s.h<99.999?gap/2:0; x+=l;y+=t;ww-=l+r;hh-=t+b}return fitShapeBounds({x,y,w:Math.max(1,ww),h:Math.max(1,hh)},s.shape)}
+// The template geometry stays unchanged. Adjust only facing photo edges,
+// in output pixels, so preview, hit testing and export agree.
+function baseSlotRect(s,w,h){
+  const unit=Math.min(w,h)/100,m=state.outer*unit,aw=Math.max(1,w-2*m),ah=Math.max(1,h-2*m);
+  return {x:m+s.x/100*aw,y:m+s.y/100*ah,w:Math.max(1,s.w/100*aw),h:Math.max(1,s.h/100*ah)};
+}
+function freeSlotSpacing(s,r,w,h,gap){
+  // Use the actual fitted bounds (including true circles). The nearest
+  // separated neighbor on each side limits expansion; a designed overlap
+  // is not itself treated as a gap. This also covers diagonal arrangements.
+  const distances=[Infinity,Infinity,Infinity,Infinity],eps=Math.min(w,h)*1e-7;
+  const constrain=(i,d)=>{if(d>=-eps)distances[i]=Math.min(distances[i],Math.max(0,d))};
+  for(const other of state.slots){
+    if(other===s||other.id===s.id)continue;
+    const q=fitShapeBounds(baseSlotRect(other,w,h),other.shape);
+    constrain(0,r.x-q.x-q.w);constrain(1,r.y-q.y-q.h);
+    constrain(2,q.x-r.x-r.w);constrain(3,q.y-r.y-r.h);
+  }
+  const insets=distances.map((d,i)=>{
+    if(!Number.isFinite(d))return 0;
+    if(gap<0)return -Math.min(-gap/2,d/2);
+    // Cap each inset so even very narrow decorative strips stay usable.
+    return Math.min(gap/2,(i%2?r.h:r.w)*.45);
+  });
+  const [l,t,rr,b]=insets;
+  return fitShapeBounds({x:r.x+l,y:r.y+t,w:Math.max(1,r.w-l-rr),h:Math.max(1,r.h-t-b)},s.shape);
+}
+function slotRect(s,w,h){
+  const unit=Math.min(w,h)/100,gap=(Number(state.gap)||0)*unit,r=baseSlotRect(s,w,h);
+  if(s.free){
+    const shaped=fitShapeBounds(r,s.shape);
+    return gap&&state.slots.length>1?freeSlotSpacing(s,shaped,w,h,gap):shaped;
+  }
+  // Full-coverage BASIC/MOSAIC retain their original 0..10% spacing.
+  const g=Math.max(0,gap),l=s.x>0.001?g/2:0,t=s.y>0.001?g/2:0,rr=s.x+s.w<99.999?g/2:0,b=s.y+s.h<99.999?g/2:0;
+  return fitShapeBounds({x:r.x+l,y:r.y+t,w:Math.max(1,r.w-l-rr),h:Math.max(1,r.h-t-b)},s.shape);
+}
 // Fit true circles in physical pixel coordinates, not output-relative percentages.
 function fitShapeBounds(r,shape){if(shape!=='circle')return r;const d=Math.min(r.w,r.h);return {x:r.x+(r.w-d)/2,y:r.y+(r.h-d)/2,w:d,h:d}}
 function pointInShape(x,y,w,h,shape){if(shape==='ellipse'||shape==='circle'){const rx=shape==='circle'?Math.min(w,h)/2:w/2,ry=shape==='circle'?rx:h/2;return (x/rx)**2+(y/ry)**2<=1}return Math.abs(x)<=w/2&&Math.abs(y)<=h/2}
@@ -360,7 +396,7 @@ function toggleEditorBackground(id){
       if(next.includes(id)){next=next.filter(p=>p!==id);state.bgRestore=id}
     }
     changeGallerySelection(next,pool,order);
-    if(!clearing&&!state.free&&!state.outer&&!state.gap)state.outer=2;
+    if(!clearing&&!state.free&&!state.outer&&!(state.gap>0))state.outer=2;
   });return true;
 }
 function adoptEditorPhotos(ids){
@@ -420,13 +456,13 @@ function sliderDefault(path,def){
   }
   return def;
 }
-function slider(path,label,min,max,step=1,unit='',def=null){let v=at(path);def=sliderDefault(path,def);return '<div class="control"><div class="controlHead"><label>'+label+'</label><output data-reset="'+path+'" data-default="'+(def??min)+'">'+Number(v.toFixed(2))+unit+'</output></div><input type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+v+'" data-path="'+path+'" data-unit="'+unit+'" data-default="'+(def??min)+'" aria-label="'+label+'"></div>'}
+function slider(path,label,min,max,step=1,unit='',def=null){let v=path==='gap'?clamp(Number(at(path))||0,min,max):at(path);def=sliderDefault(path,def);return '<div class="control"><div class="controlHead"><label>'+label+'</label><output data-reset="'+path+'" data-default="'+(def??min)+'">'+Number(v.toFixed(2))+unit+'</output></div><input type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+v+'" data-path="'+path+'" data-unit="'+unit+'" data-default="'+(def??min)+'" aria-label="'+label+'"></div>'}
 function selectControl(path,label,options){return '<div class="control-inline"><label>'+label+'</label><select data-path="'+path+'">'+options.map(o=>{if(!Array.isArray(o))o=[o,o];return '<option value="'+esc(o[0])+'" '+(String(at(path))===String(o[0])?'selected':'')+'>'+esc(o[1])+'</option>'}).join('')+'</select></div>'}
 function color(path,label){return '<div class="control-inline"><label>'+label+'</label><input type="color" data-path="'+path+'" value="'+at(path)+'" aria-label="'+label+'"></div>'}
 function check(path,label){return '<label class="check"><input type="checkbox" data-path="'+path+'" '+(at(path)?'checked':'')+'>'+label+'</label>'}
 function action(id,label){return '<button data-action="'+id+'">'+label+'</button>'}
 function imageChoices(){return [['','未選択'],...editorPhotoPool().map((p,i)=>[p,'写真 '+(i+1)])]}
-function renderSettings(){$('spacingControls').innerHTML=slider('outer','外側余白',0,20,.1,'%',0)+slider('gap','写真間の余白',0,10,.1,'%',0)+slider('border','写真枠線',0,5,.1,'%',0)+color('borderColor','枠線色');$('bgControls').innerHTML=selectControl('background.mode','背景',[['color','単色'],['photo','写真']])+color('background.color','背景色')+(state.background.mode==='photo'?selectControl('background.image','背景写真',imageChoices())+'<button data-action="bgAdd">別の背景写真を選択</button>'+slider('background.zoom','拡大',1,5,.01,'倍',1)+slider('background.px','左右位置',-100,100,1,'%',0)+slider('background.py','上下位置',-100,100,1,'%',0)+slider('background.angle','回転',-180,180,1,'°',0)+slider('background.blur','ぼかし',0,100,1,'%',0)+slider('background.brightness','明るさ',0,200,1,'%',100)+slider('background.saturation','彩度',0,200,1,'%',100)+slider('background.opacity','透明度',0,100,1,'%',100)+color('background.overlayColor','オーバーレイ色')+slider('background.overlay','オーバーレイ濃度',0,100,1,'%',0):'');renderOutputSettings()}
+function renderSettings(){$('spacingControls').innerHTML=slider('outer','外側余白',0,20,.1,'%',0)+slider('gap','写真間の余白',state.slots.some(s=>s.free)?-10:0,10,.1,'%',0)+slider('border','写真枠線',0,5,.1,'%',0)+color('borderColor','枠線色');$('bgControls').innerHTML=selectControl('background.mode','背景',[['color','単色'],['photo','写真']])+color('background.color','背景色')+(state.background.mode==='photo'?selectControl('background.image','背景写真',imageChoices())+'<button data-action="bgAdd">別の背景写真を選択</button>'+slider('background.zoom','拡大',1,5,.01,'倍',1)+slider('background.px','左右位置',-100,100,1,'%',0)+slider('background.py','上下位置',-100,100,1,'%',0)+slider('background.angle','回転',-180,180,1,'°',0)+slider('background.blur','ぼかし',0,100,1,'%',0)+slider('background.brightness','明るさ',0,200,1,'%',100)+slider('background.saturation','彩度',0,200,1,'%',100)+slider('background.opacity','透明度',0,100,1,'%',100)+color('background.overlayColor','オーバーレイ色')+slider('background.overlay','オーバーレイ濃度',0,100,1,'%',0):'');renderOutputSettings()}
 function refresh(){selectedSlot=clamp(selectedSlot,0,Math.max(0,state.slots.length-1));selectedText=clamp(selectedText,0,Math.max(0,state.texts.length-1));$('ratio').value=state.ratio;$('customRatio').hidden=state.ratio!=='custom';$('customW').value=state.customW;$('customH').value=state.customH;renderThumbs();renderTemplates();renderSettings();renderPresets();if($('editor').open)renderEditor();updateHistory();drawAll()}
 function moveLayer(path,dir){let [arr,ii]=path.split('.'),i=+ii,a=state[arr],to=i+dir;if(to<0||to>=a.length)return;mutate(()=>{[a[i],a[to]]=[a[to],a[i]];if(arr==='slots')selectedSlot=to;else selectedText=to})}
 function doAction(id){let s=state.slots[selectedSlot];if(id==='replace'){if(s&&!loading&&$('editor').open)$('replaceFile').click()}else if(id==='bgAdd')$('bgFile').click();else if(id==='swap'){if(!s)return;let n=prompt('入れ替えるコマ番号 (1〜'+state.slots.length+')',String(Math.min(state.slots.length,selectedSlot+2)));if(n===null)return;let i=Number(n)-1;if(Number.isInteger(i)&&i>=0&&i<state.slots.length)mutate(()=>{[s.photo,state.slots[i].photo]=[state.slots[i].photo,s.photo]})}else if(id==='slotUp'||id==='slotDown')moveLayer('slots.'+selectedSlot,id==='slotUp'?1:-1);else if(id==='slotDelete'){if(state.slots.length<=1){toast('コマは1つ以上必要です');return}mutate(()=>{state.photoPool=editorPhotoPool();state.slots.splice(selectedSlot,1);rememberEditorPhotos()})}else if(id==='signBuiltin'){if(loading||editorMode!=='sign')return;ensureBuiltinSign();mutate(()=>state.signature={...signatureDefaults(),...state.signature,photo:BUILTIN_SIGN,color:'auto',visible:true})}else if(id==='signImport'){if(!loading&&editorMode==='sign')$('signFile').click()}else if(id==='textWhite'||id==='textBlack'){if(editorMode==='text'&&state.texts[selectedText])mutate(()=>state.texts[selectedText].color=id==='textWhite'?'#ffffff':'#000000')}else if(id==='signRemove')mutate(()=>state.signature=null)}
@@ -822,6 +858,10 @@ for(const type of ['gesturestart','gesturechange','gestureend']){
 window.addEventListener('blur',mainPreviewCancel);window.addEventListener('resize',mainPreviewCancel);window.addEventListener('pagehide',mainPreviewCancel);
 // Close the current accordion only. Bring its heading back out from under
 // the sticky preview, just like PHOTO FRAME, without touching the artwork.
+function mainPreviewStickyTop(){
+  const top=Number.parseFloat(window.getComputedStyle?.($('mainPreviewCard'))?.top);
+  return Number.isFinite(top)?Math.max(0,top):0;
+}
 function closeSettingsSection(d){
   if(!d?.open)return false;
   const summary=d.querySelector(':scope > summary');
@@ -830,7 +870,7 @@ function closeSettingsSection(d){
   summary.focus?.({preventScroll:true});
   const panel=$('settingsPanel'),land=!!window.matchMedia?.('(orientation: landscape) and (max-height: 600px)').matches;
   const singleColumn=!!window.matchMedia?.('(max-width: 700px)').matches;
-  const top=land?panel.getBoundingClientRect().top:singleColumn?Math.max(0,$('mainPreviewCard').getBoundingClientRect().bottom):0;
+  const top=land?panel.getBoundingClientRect().top:singleColumn?Math.max(mainPreviewStickyTop(),$('mainPreviewCard').getBoundingClientRect().bottom):mainPreviewStickyTop();
   const delta=summary.getBoundingClientRect().top-top;
   if(delta<0){
     if(land)panel.scrollTop=Math.max(0,panel.scrollTop+delta);
@@ -851,10 +891,122 @@ $('thumbs').addEventListener('click',e=>{
   if(d.photo){chosenPhoto=chosenPhoto===d.photo?null:d.photo;renderThumbs();toast(chosenPhoto?'配置するコマをタップ':'写真の選択を解除')}
 });
 
-const storeKey='yukin-layout-presets-v1';function getPresets(){try{return JSON.parse(localStorage.getItem(storeKey)||'[]')}catch{return []}}function putPresets(p){try{localStorage.setItem(storeKey,JSON.stringify(p));return true}catch{toast('プリセットを保存できませんでした');return false}}
+const storeKey='yukin-layout-presets-v1';
+function getPresets(){
+  try{const list=JSON.parse(localStorage.getItem(storeKey)||'[]');return Array.isArray(list)?list:[]}catch{return []}
+}
+function putPresets(p){try{localStorage.setItem(storeKey,JSON.stringify(p));return true}catch{toast('プリセットを保存できませんでした');return false}}
+// Settings only; retain the existing on-device storage key and backup schema.
 function presetData(){let s=clone(state);s.photos=[];delete s.photoPool;delete s.photoOrder;delete s.preparedLayout;delete s.bgRestore;s.slots.forEach(t=>t.photo=null);s.background.image=null;s.signature=signaturePreset(s.signature);s.texts=cleanTexts(s.texts);return s}
-function renderPresets(){let ps=getPresets();$('presets').innerHTML=ps.length?ps.map((p,i)=>'<div class="layer"><span>'+esc(p.name)+'</span><button data-preset="'+i+'">適用</button><button data-preset-del="'+i+'">削除</button></div>').join(''):'<small>保存したプリセットはありません</small>'}
-function loadPreset(i){let p=getPresets()[i];if(!p)return;mutate(()=>{let photos=placedPhotos(),pool=editorPhotoPool(),order=photoOrderFor(photos,pool),prepared=state.preparedLayout,sign=state.signature,bg=state.background.image;state={...base(),...clone(p.data),photos,photoPool:pool,photoOrder:order,preparedLayout:prepared,bgRestore:null,signature:signaturePreset(p.data.signature)||sign};normalizeOutputSettings(state);state.texts=cleanTexts(state.texts);if(state.signature?.photo===BUILTIN_SIGN)ensureBuiltinSign();state.slots.forEach((s,j)=>s.photo=photos[j]||null);if(state.background.mode==='photo')state.background.image=bg||photos[0]||null;rememberEditorPhotos();selectedSlot=0});toast('プリセットを適用しました')}
+let presetSelected=-1,presetNamesKey=null;
+function presetStatus(msg){$('presetStatus').textContent=msg}
+function validPresetIndex(list,i){return Number.isInteger(i)&&i>=0&&i<list.length&&!!list[i]?.data}
+function renderPresetOrder(ps=getPresets()){
+  const box=$('presetOrder');
+  $('presetSort').disabled=ps.length<2;
+  if(ps.length<2)box.hidden=true;
+  $('presetSort').textContent=box.hidden?'並べ替え':'並べ替え完了';
+  $('presetSort').setAttribute('aria-expanded',String(!box.hidden));
+  box.innerHTML=box.hidden?'':ps.map((p,i)=>
+    '<div class="preset-order-row"><span>'+esc(p.name)+'</span>'+
+    [-1,1].map(d=>'<button type="button" data-preset-move="'+i+'" data-preset-dir="'+d+'" aria-label="'+esc(p.name)+(d<0?'を上へ':'を下へ')+'" '+(i+d<0||i+d>=ps.length?'disabled':'')+'>'+(d<0?'↑':'↓')+'</button>').join('')+'</div>').join('');
+}
+function renderPresets(){
+  const ps=getPresets(),pick=$('presetPick');
+  const key=JSON.stringify(ps.map(p=>p?.name));
+  // Refreshing the artwork must not replace an open native picker or a name
+  // input. Rebuild only when the saved names/order change.
+  if(presetNamesKey!==key){
+    const totals=new Map(),seen=new Map();
+    for(const p of ps)totals.set(p?.name,(totals.get(p?.name)||0)+1);
+    pick.innerHTML='<option value="">プリセットを選択</option>'+ps.map((p,i)=>{
+      const name=p?.name||'',n=(seen.get(name)||0)+1;seen.set(name,n);
+      const label=totals.get(name)>1?name+'（'+n+'）':name;
+      return '<option value="'+i+'">'+esc(label)+'</option>';
+    }).join('');
+    presetNamesKey=key;renderPresetOrder(ps);
+  }
+  if(!validPresetIndex(ps,presetSelected))presetSelected=-1;
+  const value=presetSelected<0?'':String(presetSelected);if(pick.value!==value)pick.value=value;
+  $('presetRename').disabled=$('presetDelete').disabled=presetSelected<0;
+  $('backup').disabled=ps.length===0;
+}
+function presetSelectIndex(i,updateName=true){
+  const ps=getPresets();presetSelected=validPresetIndex(ps,i)?i:-1;
+  if(updateName)$('presetName').value=presetSelected<0?'':ps[presetSelected].name;
+  renderPresets();
+}
+function resetPresetPanel(i=-1){
+  $('presetPanel').open=false;$('presetManage').open=false;$('presetOrder').hidden=true;
+  presetSelectIndex(i);renderPresetOrder();presetStatus('');
+}
+function commitPresets(ps,index,message){
+  if(!putPresets(ps)){presetStatus('端末に保存できませんでした。');return false}
+  presetNamesKey=null;presetSelectIndex(index);presetStatus(message);return true;
+}
+function loadPreset(i){
+  const p=getPresets()[i];if(loading||!p||!p.data||!Array.isArray(p.data.slots))return false;
+  mutate(()=>{let photos=placedPhotos(),pool=editorPhotoPool(),order=photoOrderFor(photos,pool),prepared=state.preparedLayout,sign=state.signature,bg=state.background.image;
+    const defaults=base(),data=clone(p.data);
+    state={...defaults,...data,photos,photoPool:pool,photoOrder:order,preparedLayout:prepared,bgRestore:null,signature:signaturePreset(data.signature)||sign,background:{...defaults.background,...data.background,image:null}};
+    normalizeOutputSettings(state);state.texts=cleanTexts(state.texts);if(state.signature?.photo===BUILTIN_SIGN)ensureBuiltinSign();state.slots.forEach((s,j)=>s.photo=photos[j]||null);if(state.background.mode==='photo')state.background.image=bg||photos[0]||null;rememberEditorPhotos();selectedSlot=0
+  });toast('プリセットを適用しました');return true;
+}
+function saveCurrentPreset(){
+  if(loading)return false;
+  const name=$('presetName').value.trim(),ps=getPresets();
+  if(!name||name.length>80){presetStatus('1〜80文字の名前を入力してください。');return false}
+  const matches=ps.map((p,i)=>p.name===name?i:-1).filter(i=>i>=0);
+  // Older LAYOUT versions allowed duplicates. Keep them all, and require a
+  // selection before overwriting an ambiguous name.
+  if(matches.length>1&&!matches.includes(presetSelected)){presetStatus('同じ名前が複数あります。上書きするプリセットを選択してください。');return false}
+  const i=matches.includes(presetSelected)?presetSelected:matches[0];
+  if(i!==undefined&&!confirm('同じ名前の設定を上書きしますか？'))return false;
+  const item={name,data:presetData()},index=i===undefined?ps.length:i;
+  ps[index]=item;
+  if(!commitPresets(ps,index,'保存しました。'))return false;
+  toast('保存完了');return true;
+}
+function renameSelectedPreset(){
+  if(loading)return false;
+  const ps=getPresets(),i=presetSelected,name=$('presetName').value.trim();
+  if(!validPresetIndex(ps,i)||!name||name.length>80){presetStatus('プリセットを選択し、新しい名前を入力してください。');return false}
+  if(name!==ps[i].name&&ps.some((p,j)=>j!==i&&p.name===name)){presetStatus('同じ名前が既にあります。');return false}
+  ps[i]={...ps[i],name};return commitPresets(ps,i,'名前を変更しました。');
+}
+function deleteSelectedPreset(){
+  if(loading)return false;
+  const ps=getPresets(),i=presetSelected;if(!validPresetIndex(ps,i)||!confirm('「'+ps[i].name+'」を削除しますか？'))return false;
+  ps.splice(i,1);return commitPresets(ps,-1,'削除しました。');
+}
+function movePreset(i,delta){
+  if(loading)return false;
+  const ps=getPresets(),j=i+delta;
+  if(![-1,1].includes(delta)||!validPresetIndex(ps,i)||!validPresetIndex(ps,j))return false;
+  [ps[i],ps[j]]=[ps[j],ps[i]];
+  const next=presetSelected===i?j:presetSelected===j?i:presetSelected;
+  return commitPresets(ps,next,'順番を変更しました。');
+}
+function parsePresetBackup(v){
+  if(!v||v.version!==1||!Array.isArray(v.presets)||!v.presets.length)throw Error('preset backup');
+  const record=x=>x&&typeof x==='object'&&!Array.isArray(x);
+  if(v.presets.some(p=>!record(p)||typeof p.name!=='string'||!p.name.trim()||!record(p.data)||
+    !Array.isArray(p.data.slots)||p.data.slots.some(s=>!record(s)||![s.x,s.y,s.w,s.h].every(Number.isFinite)||s.w<=0||s.h<=0)||
+    !Array.isArray(p.data.texts)||!record(p.data.background)))throw Error('preset data');
+  return v.presets;
+}
+function mergePresetBackup(existing,incoming){
+  // Merge by name like PHOTO FRAME. Match legacy duplicated names by their
+  // occurrence, without silently collapsing any saved designs.
+  const out=existing.slice(),indices=new Map(),seen=new Map();
+  existing.forEach((p,i)=>{if(!indices.has(p.name))indices.set(p.name,[]);indices.get(p.name).push(i)});
+  for(const p of incoming){
+    const n=seen.get(p.name)||0;seen.set(p.name,n+1);
+    const i=indices.get(p.name)?.[n];
+    if(i===undefined)out.push(p);else out[i]=p;
+  }
+  return out;
+}
 function downloadBlob(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 function canvasBlob(canvas,type,quality){return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('画像の生成に失敗しました')),type,quality))}
 async function encodeLayout(project){
@@ -955,7 +1107,7 @@ if(touchRanges){
 }
 // Fallback for desktop double-click and browsers that omit pointer events.
 document.addEventListener('dblclick',e=>{const key=rangeKey(e.target);if(!key)return;e.preventDefault();if(recentRangeReset?.key===key&&Date.now()-recentRangeReset.time<500)return;resetRange(e.target)},true);
-document.addEventListener('click',e=>{let b=e.target.closest('button,output');if(!b)return;let d=b.dataset;if(d.cat){category=d.cat;expanded=false;renderTemplates()}if(d.template){mutate(()=>chooseEditorTemplate(d.template))}if(d.action==='registerEditorFont'){fontRegistrationKey=state.texts[selectedText]?.font;$('editorFontFile').click()}else if(d.action)doAction(d.action);if(d.reset)mutate(()=>setPath(d.reset,sliderDefault(d.reset,Number(d.default))));if(d.layer)mutate(()=>setPath(d.layer+'.visible',!at(d.layer+'.visible')));if(d.moveLayer)moveLayer(d.moveLayer,+d.dir);if(d.editorIndex!==undefined){checkpoint();if(editorMode==='text'){selectedText=+d.editorIndex;editorTool=''}else selectedSlot=+d.editorIndex;renderEditor();drawAll()}if(d.editorAddSlot)addSlot();if(d.editorAdd)addText(false);if(d.editorTool){checkpoint();if(d.editorTool==='visibility'){const o=editorObject();if(o)mutate(()=>o.visible=!o.visible)}else if(d.editorTool==='align'){const o=editorObject();if(o)mutate(()=>o.align=({center:'left',left:'right',right:'center'}[o.align]||'center'))}else if(d.editorTool==='input')textInput();else{editorTool=editorTool===d.editorTool&&editorMode!=='photo'?'':d.editorTool;renderEditor();drawAll()}}if(d.signColor&&state.signature&&editorMode==='sign')mutate(()=>{state.signature.color=d.signColor;state.signature.visible=true});if(d.preset!==undefined)loadPreset(+d.preset);if(d.presetDel!==undefined){let p=getPresets();if(confirm('プリセットを削除しますか？')){p.splice(+d.presetDel,1);putPresets(p);renderPresets()}}});
+document.addEventListener('click',e=>{let b=e.target.closest('button,output');if(!b)return;let d=b.dataset;if(d.cat){category=d.cat;expanded=false;renderTemplates()}if(d.template){mutate(()=>chooseEditorTemplate(d.template))}if(d.action==='registerEditorFont'){fontRegistrationKey=state.texts[selectedText]?.font;$('editorFontFile').click()}else if(d.action)doAction(d.action);if(d.reset)mutate(()=>setPath(d.reset,sliderDefault(d.reset,Number(d.default))));if(d.layer)mutate(()=>setPath(d.layer+'.visible',!at(d.layer+'.visible')));if(d.moveLayer)moveLayer(d.moveLayer,+d.dir);if(d.editorIndex!==undefined){checkpoint();if(editorMode==='text'){selectedText=+d.editorIndex;editorTool=''}else selectedSlot=+d.editorIndex;renderEditor();drawAll()}if(d.editorAddSlot)addSlot();if(d.editorAdd)addText(false);if(d.editorTool){checkpoint();if(d.editorTool==='visibility'){const o=editorObject();if(o)mutate(()=>o.visible=!o.visible)}else if(d.editorTool==='align'){const o=editorObject();if(o)mutate(()=>o.align=({center:'left',left:'right',right:'center'}[o.align]||'center'))}else if(d.editorTool==='input')textInput();else{editorTool=editorTool===d.editorTool&&editorMode!=='photo'?'':d.editorTool;renderEditor();drawAll()}}if(d.signColor&&state.signature&&editorMode==='sign')mutate(()=>{state.signature.color=d.signColor;state.signature.visible=true});if(d.presetMove!==undefined)movePreset(+d.presetMove,+d.presetDir);});
 [['file','photos'],['replaceFile','replace'],['bgFile','bg'],['signFile','sign']].forEach(([id,mode])=>$(id).onchange=e=>{let files=[...e.target.files];e.target.value='';handleFiles(files,mode)});
 $('ratio').onchange=e=>mutate(()=>state.ratio=e.target.value);['customW','customH'].forEach(id=>$(id).onchange=e=>mutate(()=>state[id]=clamp(+e.target.value||1,1,100)));$('countFilter').onchange=e=>{filter=e.target.value;expanded=false;renderTemplates()};$('flipH').onclick=()=>flip('x');$('flipV').onclick=()=>flip('y');$('format').onchange=e=>mutate(()=>state.format=e.target.value);$('resolution').onchange=e=>mutate(()=>state.resolution=e.target.value==='original'?'original':+e.target.value);$('pixelMode').onclick=()=>mutate(()=>state.outputMode='pixel');$('mbMode').onclick=()=>mutate(()=>state.outputMode='mb');$('mbLimit').onchange=e=>mutate(()=>state.mbLimit=e.target.value);$('editorFontFile').onchange=e=>{const f=e.target.files[0],key=fontRegistrationKey;e.target.value='';fontRegistrationKey=null;registerLocalFont(key,f)};
 $('undo').onclick=()=>undo(-1);$('redo').onclick=()=>undo(1);$('editorUndo').onclick=()=>undo(-1);$('editorRedo').onclick=()=>undo(1);$('reset').onclick=()=>{if(confirm('編集内容を初期化しますか？（読み込んだ写真は残します）'))mutate(()=>{const active=placedPhotos(),pool=editorPhotoPool(),order=photoOrderFor(active,pool),prepared=state.preparedLayout;state=base();state.photoPool=pool;state.photoOrder=order;state.preparedLayout=prepared;applyGalleryLayout(active)})};$('zoom').oninput=e=>{mainPreviewCancel();setMainPreviewZoom(e.target.value)};$('zoomReset').onclick=()=>{mainPreviewCancel();setMainPreviewZoom(100)};$('full').onclick=mainFullOpen;
@@ -970,6 +1122,26 @@ $('alignCenter').onclick=()=>mutate(()=>{if(editorMode==='photo'){let s=editorOb
 $('editorAddText').onclick=()=>addText(false);$('editorDuplicate').onclick=()=>addText(true);
 $('editorDelete').onclick=()=>{if(editorMode==='text'){editorTool='';mutate(()=>state.texts.splice(selectedText,1))}else if(editorMode==='sign'){editorTool='source';mutate(()=>state.signature=null)}else doAction('slotDelete')};
 $('editor').addEventListener('focusin',()=>updateEditorViewport());$('editor').addEventListener('focusout',()=>setTimeout(updateEditorViewport,0));window.visualViewport?.addEventListener('resize',updateEditorViewport);window.visualViewport?.addEventListener('scroll',updateEditorViewport);new ResizeObserver(()=>{if($('editor').open)applyEditorPreviewView()}).observe($('editStage'));
-$('presetSave').onclick=()=>{let n=prompt('プリセット名','マイデザイン');if(!n?.trim())return;let p=getPresets();p.push({name:n.trim(),data:presetData()});if(putPresets(p)){renderPresets();toast('保存完了')}};$('backup').onclick=()=>downloadBlob(new Blob([JSON.stringify({version:1,presets:getPresets()},null,2)],{type:'application/json'}),'YUKIN_LAYOUT_presets.json');$('restore').onclick=()=>$('restoreFile').click();$('restoreFile').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(!f)return;try{let data=JSON.parse(await f.text());if(!Array.isArray(data.presets)||data.presets.some(p=>typeof p.name!=='string'||!p.data||!Array.isArray(p.data.slots)||!Array.isArray(p.data.texts)||!p.data.background))throw Error();if(putPresets([...getPresets(),...data.presets])){renderPresets();toast('読み込み完了')}}catch{toast('プリセットファイルが正しくありません')}};
+$('presetPick').onchange=e=>{
+  const i=e.target.value===''?-1:Number(e.target.value);
+  if(loading){renderPresets();return}
+  presetSelectIndex(i);presetStatus('');
+  if(presetSelected>=0)loadPreset(presetSelected);
+};
+$('presetSave').onclick=saveCurrentPreset;
+$('presetRename').onclick=renameSelectedPreset;
+$('presetDelete').onclick=deleteSelectedPreset;
+$('presetSort').onclick=()=>{if(loading||$('presetSort').disabled)return;$('presetOrder').hidden=!$('presetOrder').hidden;renderPresetOrder()};
+$('backup').onclick=()=>{if(!loading&&getPresets().length)downloadBlob(new Blob([JSON.stringify({version:1,presets:getPresets()},null,2)],{type:'application/json'}),'YUKIN_LAYOUT_presets.json')};
+$('restore').onclick=()=>{if(!loading)$('restoreFile').click()};
+$('restoreFile').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f||loading)return;
+  try{
+    const incoming=parsePresetBackup(JSON.parse(await f.text()));
+    if(loading||$('mainEditor').hidden)return;
+    if(!confirm('プリセットを復元します。同じ名前の設定は上書きされます。'))return;
+    commitPresets(mergePresetBackup(getPresets(),incoming),-1,'復元しました。');
+  }catch{presetStatus('バックアップを読み込めませんでした。');toast('プリセットファイルが正しくありません')}
+};
 $('export').onclick=()=>exportImage();$('download').onclick=()=>{if(savedFile)downloadBlob(savedFile,savedFile.name)};$('nativeShare').onclick=shareSaved;$('closeSave').onclick=()=>$('saveDialog').close();$('saveDialog').addEventListener('close',()=>{if(!$('saveDialog').open)clearSaved()});
 window.addEventListener('resize',requestDraw);window.visualViewport?.addEventListener('resize',()=>{mainPreviewCancel();if(mainFullIsOpen())applyFullPreviewView();else applyMainPreviewView()});new ResizeObserver(()=>{if(!mainFullIsOpen()){mainPreviewCancel();applyMainPreviewView()}}).observe($('stage'));new ResizeObserver(()=>{if(mainFullIsOpen()){mainPreviewCancel();applyFullPreviewView()}}).observe($('fullStage'));initLocalFonts();preloadEmbeddedFonts();document.fonts.ready.then(drawAll);if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(console.warn);refresh();

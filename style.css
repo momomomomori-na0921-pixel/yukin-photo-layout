@@ -372,3 +372,22 @@ html:has(#flowFullDialog:not([hidden])),html:has(#fullDialog:not([hidden])){over
 #startFlow button{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 #startFlow .flow-preview-card{isolation:isolate}
 #startFlow .flow-footer{position:relative;z-index:10;isolation:isolate}
+
+/* 1.4.11: PHOTO FRAME-style preset selection and management, LAYOUT colors. */
+#presetPanel .body,#presetManage,.preset-manage-body{min-width:0}
+#presetPanel label{display:block;font-weight:400}
+#presetPanel label select,#presetPanel label input{width:100%;max-width:100%;min-width:0;margin-top:6px;min-height:42px}
+#presetManage{border:1px solid var(--line);border-radius:10px;background:#fff}
+#presetManage>summary{padding-top:14px;padding-bottom:14px}
+.preset-manage-body{display:grid;gap:7px}
+.preset-manage-body>button,.preset-buttons button{width:100%;min-height:43px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;touch-action:manipulation}
+.preset-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#backup{font-size:12px}
+#presetOrder:not([hidden]){display:grid;gap:5px}
+.preset-order-row{display:grid;grid-template-columns:minmax(0,1fr) 40px 40px;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid #eef1f3}
+.preset-order-row span{overflow-wrap:anywhere;min-width:0}
+.preset-order-row button{min-height:38px;padding:4px;background:linear-gradient(#fafafa,#e1e1e1);font-size:17px;touch-action:manipulation}
+#presetPanel button:disabled{opacity:.45;cursor:default}
+#presetSort:disabled{opacity:.45}
+#presetStatus{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+#presetStatus:empty{display:none}
