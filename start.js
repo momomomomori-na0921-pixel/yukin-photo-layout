@@ -277,16 +277,30 @@ function flowReflowViews(){
   if(flow.phase==='editor'||flow.phase==='home')return;
   flowApplyView('normal');if(flowFullIsOpen())flowApplyView('full');
 }
+// Safari may retain detached canvas backing stores. Release the old bitmap
+// before replacing the preparation DOM, and release the full-screen one on exit.
+function flowReleaseBitmap(kind){
+  const c=flowCanvas(kind);if(c){c.width=1;c.height=1}
+}
+let flowPreviewWarning=false;
 function flowPaintPreview(){
   if(!flowT()||flow.phase==='editor')return;
   const d=flowDraft(),before=state;
+  let failed=false;
   try{
     state=d;
     for(const kind of ['normal','full']){
       const c=flowCanvas(kind);if(!c||(kind==='full'&&!flowFullIsOpen()))continue;
-      paint(c,kind==='full'?1600:1000,true);flowApplyView(kind);
+      // A failed preview must not interrupt the ratio or Next button handler.
+      try{paint(c,kind==='full'?1600:1000,true);flowApplyView(kind)}
+      catch(e){
+        try{flowReleaseBitmap(kind);paint(c,kind==='full'?900:600,true);flowApplyView(kind)}
+        catch(err){failed=true;flowReleaseBitmap(kind);console.warn('Preparation preview unavailable',err)}
+      }
     }
   }finally{state=before}
+  if(failed&&!flowPreviewWarning){flowPreviewWarning=true;toast('プレビューを表示できませんでした。編集画面へ進めます。')}
+  if(!failed)flowPreviewWarning=false;
 }
 // Stable full-screen overlay, with no controls over the artwork.
 function flowFullIsOpen(){return !$('flowFullDialog').hidden}
@@ -301,11 +315,11 @@ function flowOpenFull(){
   return true;
 }
 function flowCloseFull(){
-  if(!flowFullIsOpen())return false;
+  if(!flowFullIsOpen()){$('startFlow').inert=false;return false}
   // Always hide the layer and unlock the preparation screen first; no
   // native close event, repaint, gesture or asynchronous callback is required.
   $('flowFullDialog').hidden=true;$('startFlow').inert=false;
-  flowGestureCancel();flowObserveStages();flowReflowViews();
+  flowGestureCancel();flowReleaseBitmap('full');flowObserveStages();flowReflowViews();
   $('flowPreviewTools')?.querySelector('[data-flow-tool="full"]')?.focus({preventScroll:true});
   return true;
 }
@@ -353,6 +367,9 @@ function flowRender(){
   $('mainEditor').hidden=true;$('startFlow').hidden=false;
   const home=flow.phase==='home',photoStep=flow.phase==='photos',presetStep=flow.phase==='presets',hasPreview=!!flowT()&&!home&&!presetStep;
   if(!hasPreview)flowCloseFull();
+  $('startFlow').inert=flowFullIsOpen();
+  flowGestureCancel();
+  flowReleaseBitmap('normal');
   flowSetScrollLock(photoStep||hasPreview);
   $('startFlow').className='start-flow'+(photoStep||hasPreview?' photo-step':'')+(hasPreview?' has-preview':'')+(!photoStep&&hasPreview?' layout-preview-step':'');
   $('flowNav').hidden=home;$('flowFooter').hidden=home;$('flowBack').disabled=flow.busy;
@@ -429,7 +446,7 @@ function flowFinish(){
   flowOwned.clear();flowResetHistory();state=d;selectedSlot=0;selectedText=0;chosenPhoto=null;history=[];historyIndex=-1;
   filter='auto';category='ALL';expanded=true;$('countFilter').value='auto';
   mainPreviewPan=[0,0];$('zoom').value=100;checkpoint();
-  flowCloseFull();flow.phase='editor';flowSetScrollLock(false);flowObserveStages();$('startFlow').hidden=true;$('mainEditor').hidden=false;resetMainHeading();
+  flowCloseFull();flowGestureCancel();flowReleaseBitmap('normal');flow.phase='editor';flowSetScrollLock(false);flowObserveStages();$('startFlow').hidden=true;$('mainEditor').hidden=false;resetMainHeading();
   $('photosPanel').open=false;$('layoutPanel').open=false;$('fontLicensePanel').open=false;refresh();flowScrollTop();
   return true;
 }
@@ -549,6 +566,7 @@ function flowPointEnd(e,commit=true){
     if(to>=0&&to!==from)flowChange(()=>flowSwapSlots(from,to));
   }else{
     flowClearHold(g);g.points.delete(e.pointerId);
+    if(typeof e.pointerId==='number')try{g.stage.releasePointerCapture?.(e.pointerId)}catch{}
     if(g.points.size){g.mode='pan';flowGestureBase(g)}
     else{
       const tap=g.kind==='full'&&g.mode==='pending'&&Date.now()-g.started<FLOW_HOLD_MS&&Math.hypot(e.clientX-g.baseline.points[0][0],e.clientY-g.baseline.points[0][1])<=10;
@@ -559,7 +577,9 @@ function flowPointEnd(e,commit=true){
   if(e.cancelable)e.preventDefault();return true;
 }
 document.addEventListener('pointerdown',e=>{
-  const stage=e.target.closest?.('[data-flow-stage]');if(stage&&!(stage.dataset.flowStage==='full'&&mainPreviewTouch&&e.pointerType==='touch'))flowPointerDown(stage,stage.dataset.flowStage,e);
+  const stage=e.target.closest?.('[data-flow-stage]');// A new press outside the preview must never inherit its previous gesture.
+  if(!stage){if(e.target.closest?.('#startFlow')||!$('startFlow').hidden)flowGestureCancel();return}
+  if(!(mainPreviewTouch&&e.pointerType==='touch'))flowPointerDown(stage,stage.dataset.flowStage,e);
 });
 document.addEventListener('pointermove',flowPointMove);
 document.addEventListener('pointerup',e=>flowPointEnd(e));
@@ -578,15 +598,34 @@ function flowToolbarClick(e){
   else if(tool==='reset')flowChange(flowResetArrangement);
   else if(tool==='zoom-reset')flowSetZoom(kind,100);
 }
-document.addEventListener('click',flowToolbarClick);
-// Native touch handling on iPhone, independent of synthesized click events.
+// iOS native touch path for both previews. The normal stage is rebuilt, so
+// delegate on its stable parent, never on the surrounding buttons or footer.
 if(mainPreviewTouch){
-  const stage=$('flowFullStage'),opts={passive:false};
+  const opts={passive:false};
   const point=(e,t)=>({pointerId:'flow-touch-'+t.identifier,clientX:t.clientX,clientY:t.clientY,button:0,cancelable:e.cancelable,preventDefault:()=>e.preventDefault()});
-  stage.addEventListener('touchstart',e=>{if(!flowFullIsOpen())return;if(e.cancelable)e.preventDefault();for(const t of e.changedTouches)flowPointerDown(stage,'full',point(e,t))},opts);
-  stage.addEventListener('touchmove',e=>{if(e.cancelable)e.preventDefault();for(const t of e.changedTouches)flowPointMove(point(e,t))},opts);
-  stage.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault();for(const t of e.changedTouches)flowPointEnd(point(e,t))},opts);
-  stage.addEventListener('touchcancel',e=>{if(e.cancelable)e.preventDefault();flowGestureCancel()},opts);
+  function bindFlowTouch(host,kind){
+    host.addEventListener('touchstart',e=>{
+      const stage=kind==='full'?host:e.target.closest?.('[data-flow-stage="normal"]');
+      if(!stage||(kind==='full')!==flowFullIsOpen())return;
+      for(const t of e.changedTouches)flowPointerDown(stage,kind,point(e,t));
+    },opts);
+    host.addEventListener('touchmove',e=>{
+      if(flowGesture?.kind!==kind)return;
+      for(const t of e.changedTouches)flowPointMove(point(e,t));
+    },opts);
+    host.addEventListener('touchend',e=>{
+      if(flowGesture?.kind!==kind)return;
+      for(const t of e.changedTouches)flowPointEnd(point(e,t));
+    },opts);
+    host.addEventListener('touchcancel',e=>{
+      if(flowGesture?.kind!==kind)return;
+      // Only consume a cancellation belonging to the preview's own fingers.
+      if(Array.from(e.changedTouches).some(t=>flowGesture?.points.has('flow-touch-'+t.identifier))){
+        if(e.cancelable)e.preventDefault();flowGestureCancel();
+      }
+    },opts);
+  }
+  bindFlowTouch($('flowBody'),'normal');bindFlowTouch($('flowFullStage'),'full');
 }
 for(const type of ['gesturestart','gesturechange','gestureend'])document.addEventListener(type,e=>{if(flowFullIsOpen()&&e.cancelable)e.preventDefault()},{capture:true,passive:false});
 $('flowFullDialog').addEventListener('keydown',e=>{
@@ -594,7 +633,7 @@ $('flowFullDialog').addEventListener('keydown',e=>{
 });
 window.addEventListener('blur',flowGestureCancel);
 function flowOnResize(){
-  flowGestureCancel();flowReflowViews();
+  flowGestureCancel();$('startFlow').inert=flowFullIsOpen();flowReflowViews();
   if(typeof window.requestAnimationFrame==='function')window.requestAnimationFrame(flowReflowViews);
 }
 window.addEventListener('resize',flowOnResize);
@@ -602,24 +641,89 @@ window.visualViewport?.addEventListener('resize',flowOnResize);
 window.addEventListener('pageshow',flowOnResize);
 
 $('flowFile').addEventListener('change',e=>{const files=Array.from(e.target.files);e.target.value='';flowLoadFiles(files)});
-$('startFlow').addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b||b.disabled||flow.busy)return;const ds=b.dataset;
-  if(ds.flowStart){flowSelectMode(ds.flowStart);return}
-  if(ds.flowPreset!==undefined){if(flowChoosePreset(+ds.flowPreset)){flowResetHistory();flowRefreshKeepScroll()}return}
-  if(ds.flowRatio){flowChange(()=>{flow.ratio=ds.flowRatio;flowResetViews()});return}
-  if(ds.flowCat){flow.category=ds.flowCat;flowRefreshKeepScroll();return}
-  if(ds.flowTemplate){if(!flowT()){if(flowChooseTemplate(ds.flowTemplate)){flowResetHistory();flowRefreshKeepScroll()}}else flowChange(()=>flowChooseTemplate(ds.flowTemplate));return}
-  if(ds.flowImport){$('flowFile').click();return}
-  if(ds.flowRemove){flowChange(()=>flowRemovePhoto(ds.flowRemove));return}
-  if(ds.flowPhoto){flowChange(()=>flowTogglePhoto(ds.flowPhoto));return}
-  if(ds.flowBg){flowChange(()=>flowToggleBackground(ds.flowBg));return}
+function flowHandleButton(b){
+  if(!b||b.disabled||flow.busy||$('startFlow').hidden||flowFullIsOpen())return false;
+  const ds=b.dataset;
+  if(b.id==='flowBack'){flowBack();return true}
+  if(b.id==='flowNext'){
+    if(!flowNext())toast('写真とレイアウトの選択を確認してください');
+    return true;
+  }
+  if(ds.flowTool){flowToolbarClick({target:b});return true}
+  if(ds.flowStart){flowSelectMode(ds.flowStart);return true}
+  if(ds.flowPreset!==undefined){if(flowChoosePreset(+ds.flowPreset)){flowResetHistory();flowRefreshKeepScroll()}return true}
+  if(ds.flowRatio&&FLOW_RATIOS.includes(ds.flowRatio)){flowChange(()=>{flow.ratio=ds.flowRatio;flowResetViews()});return true}
+  if(ds.flowCat){flow.category=ds.flowCat;flowRefreshKeepScroll();return true}
+  if(ds.flowTemplate){if(!flowT()){if(flowChooseTemplate(ds.flowTemplate)){flowResetHistory();flowRefreshKeepScroll()}}else flowChange(()=>flowChooseTemplate(ds.flowTemplate));return true}
+  if(ds.flowImport){$('flowFile').click();return true}
+  if(ds.flowRemove){flowChange(()=>flowRemovePhoto(ds.flowRemove));return true}
+  if(ds.flowPhoto){flowChange(()=>flowTogglePhoto(ds.flowPhoto));return true}
+  if(ds.flowBg){flowChange(()=>flowToggleBackground(ds.flowBg));return true}
+  return false;
+}
+// Native touch activation for the affected preparation controls, independent
+// of Safari's synthesized click after a scroll or pointer-capture gesture.
+// No action on touchstart, drag, long press, multi-touch or cancelled scroll.
+let flowControlTap=null,flowSuppressClick=null;
+function flowTapButton(target){
+  const b=target.closest?.('button');if(!b||b.disabled)return null;
+  const d=b.dataset;
+  return b.id==='flowNext'||b.id==='flowBack'||d.flowRatio||d.flowCat||d.flowTemplate||d.flowTool?b:null;
+}
+function flowControlScroll(){return $('flowGalleryScroll')||$('flowLayoutScroll')}
+function flowControlStart(e){
+  flowControlTap=null;flowSuppressClick=null;
+  if(flowFullIsOpen()||$('startFlow').hidden||flow.busy||e.touches.length!==1)return;
+  if(e.target.closest?.('[data-flow-stage]'))return;
+  flowGestureCancel();$('startFlow').inert=false;
+  const b=flowTapButton(e.target),t=e.changedTouches[0];if(!b||!t)return;
+  flowControlTap={b,id:t.identifier,x:t.clientX,y:t.clientY,time:Date.now(),scroll:flowControlScroll(),yScroll:flowControlScroll()?.scrollTop||0};
+}
+function flowControlMove(e){
+  const g=flowControlTap;if(!g)return;
+  const t=Array.from(e.changedTouches).find(t=>t.identifier===g.id);
+  if(e.touches.length!==1||(t&&Math.hypot(t.clientX-g.x,t.clientY-g.y)>10))flowControlTap=null;
+}
+function flowControlEnd(e){
+  const g=flowControlTap;flowControlTap=null;if(!g||flowFullIsOpen()||flow.busy)return;
+  const t=Array.from(e.changedTouches).find(t=>t.identifier===g.id);
+  if(!t||!e.cancelable||e.touches.length||Date.now()-g.time>650||Math.hypot(t.clientX-g.x,t.clientY-g.y)>10||Math.abs((g.scroll?.scrollTop||0)-g.yScroll)>2)return;
+  if(g.b.isConnected===false||g.b.disabled)return;
+  const hit=document.elementFromPoint?.(t.clientX,t.clientY);
+  if(hit&&flowTapButton(hit)!==g.b)return;
+  // The original trusted touchend is the only activation; cancel any click
+  // it might synthesize. Leave keyboard/mouse click handling unchanged.
+  if(e.cancelable)e.preventDefault();
+  flowSuppressClick={x:t.clientX,y:t.clientY,time:Date.now()};
+  flowHandleButton(g.b);
+}
+const flowRoot=$('startFlow');
+if(mainPreviewTouch){
+  flowRoot.addEventListener('touchstart',flowControlStart,{passive:true});
+  flowRoot.addEventListener('touchmove',flowControlMove,{passive:true});
+  flowRoot.addEventListener('touchend',flowControlEnd,{passive:false});
+  flowRoot.addEventListener('touchcancel',()=>{flowControlTap=null},{passive:true});
+}
+// Suppress a compatibility click even if the Next action has already switched
+// to the editor. A fresh touchstart begins a separate, valid tap.
+function flowSuppressCompatibilityClick(e){
+  const g=flowSuppressClick;if(!g||e.detail===0||Date.now()-g.time>500)return;
+  if(Math.hypot(e.clientX-g.x,e.clientY-g.y)<=25){
+    flowSuppressClick=null;e.preventDefault();e.stopImmediatePropagation();
+  }
+}
+document.addEventListener('click',flowSuppressCompatibilityClick,true);
+document.addEventListener('touchstart',()=>{flowSuppressClick=null},{capture:true,passive:true});
+document.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')flowSuppressClick=null},true);
+flowRoot.addEventListener('click',e=>{
+  const b=e.target.closest?.('button');if(!b)return;
+  if(flowHandleButton(b)&&b.dataset.flowTool)e.stopPropagation?.();
 });
 $('startFlow').addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='flowCountFilter'){flow.countFilter=t.value;flowRefreshKeepScroll()}
   if(t.id==='flowCustomW'||t.id==='flowCustomH'){flowChange(()=>{flow[t.id==='flowCustomW'?'customW':'customH']=clamp(Math.round(Number(t.value)||1),1,100);flowResetViews()})}
 });
-$('flowBack').onclick=flowBack;$('flowNext').onclick=flowNext;
 $('newProject').onclick=()=>{
   if(loading||$('editor').open||$('saveDialog').open)return;
   mainPreviewCancel();

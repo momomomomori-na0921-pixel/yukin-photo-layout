@@ -367,3 +367,8 @@ html:has(#flowFullDialog:not([hidden])),html:has(#fullDialog:not([hidden])){over
 @font-face{font-family:YFmasaextralight;src:url("./fonts/MasaFont-ExtraLight.woff2") format("woff2");font-weight:200;font-style:normal;font-display:swap}
 @font-face{font-family:YFmasaregular;src:url("./fonts/MasaFont-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:YFmasabold;src:url("./fonts/MasaFont-Bold.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
+
+/* 1.4.10: preparation controls own their touch targets. */
+#startFlow button{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+#startFlow .flow-preview-card{isolation:isolate}
+#startFlow .flow-footer{position:relative;z-index:10;isolation:isolate}
