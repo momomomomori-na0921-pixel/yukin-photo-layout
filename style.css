@@ -396,27 +396,27 @@ html:has(#flowFullDialog:not([hidden])),html:has(#fullDialog:not([hidden])){over
    Keep each native range comfortably tall, put its label and value on
    the same line, and leave maximum space for the live artwork. */
 @media (orientation:portrait){
-  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]){
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"],[data-tool="layoutSpacing"]){
     max-height:min(34dvh,216px);padding:4px 7px;
   }
-  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .control{
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"],[data-tool="layoutSpacing"]) .control{
     display:grid;grid-template-columns:8.2em minmax(0,1fr) 4.3em;grid-template-areas:"label range value";
     align-items:center;column-gap:5px;row-gap:0;margin:0;min-height:28px;font-size:11px;
   }
-  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .controlHead{display:contents}
-  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .controlHead label{
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"],[data-tool="layoutSpacing"]) .controlHead{display:contents}
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"],[data-tool="layoutSpacing"]) .controlHead label{
     grid-area:label;font-size:11px;white-space:nowrap;line-height:1.15;
   }
-  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .controlHead output{
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"],[data-tool="layoutSpacing"]) .controlHead output{
     grid-area:value;text-align:right;white-space:nowrap;font-size:11px;line-height:1.15;
   }
-  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) input[type="range"]{
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"],[data-tool="layoutSpacing"]) input[type="range"]{
     grid-area:range;min-width:0;width:100%;height:26px;margin:0;
   }
-  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .check{
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"],[data-tool="layoutSpacing"]) .check{
     min-height:25px;font-size:11px;line-height:1.15;margin:0;
   }
-  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .row{
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"],[data-tool="layoutSpacing"]) .row{
     gap:8px;margin:0;min-height:26px;align-items:center;
   }
   .editor[data-mode="photo"] .editor-controls[data-tool="frame"] .row button{
@@ -473,4 +473,16 @@ html:has(#flowFullDialog:not([hidden])),html:has(#fullDialog:not([hidden])){over
   .editor[data-mode="photo"] .editor-footer #editorDelete{grid-column:auto}
   .editor .slot-add-overlay{align-items:center}
   .editor .slot-add-card{max-height:94%}
+}
+
+/* 1.4.20 — equal-width buttons, fit the longer labels without wrapping. */
+.editor[data-mode="photo"] .editor-tools [data-editor-tool="layoutSpacing"] span{
+  white-space:nowrap;word-break:keep-all;font-size:clamp(8px,2.5vw,11px);
+}
+.editor[data-mode="photo"] .editor-footer #alignCenter span{
+  white-space:nowrap;word-break:keep-all;font-size:clamp(7px,2.25vw,11px);
+}
+@media(orientation:landscape) and (max-height:600px){
+  .editor[data-mode="photo"] .editor-tools [data-editor-tool="layoutSpacing"] span{font-size:10px}
+  .editor[data-mode="photo"] .editor-footer #alignCenter span{font-size:9px}
 }
