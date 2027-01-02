@@ -95,8 +95,8 @@ async function ensureTextFonts(project){
   await Promise.allSettled(texts.map(t=>document.fonts.load(fontCSS(t,20),t.text+' A1')));
 }
 const cropDefaults=()=>({zoom:1,px:0,py:0,angle:0,flipX:false,flipY:false,opacity:100,visible:true});
-const textDefaults=()=>({id:uid(),text:'',x:50,y:50,size:5,rotation:0,font:'YFreenie',color:'#ffffff',opacity:100,weight:'400',align:'center',vertical:false,lineHeight:125,spacing:0,shadow:false,shadowColor:'auto',shadowBlur:10,shadowOpacity:60,shadowDistance:5,visible:true});
-function cleanTexts(list){return (Array.isArray(list)?list:[]).filter(t=>t&&typeof t.text==='string'&&t.text.trim()).map(t=>({...textDefaults(),...t}))}
+const textDefaults=()=>({id:uid(),text:'',x:50,y:50,size:5,rotation:0,font:'YFreenie',color:'#ffffff',opacity:100,weight:'400',align:'center',vertical:false,wrapWidth:0,lineHeight:125,spacing:0,shadow:false,shadowColor:'auto',shadowBlur:10,shadowOpacity:60,shadowDistance:5,visible:true});
+function cleanTexts(list){return (Array.isArray(list)?list:[]).filter(t=>t&&typeof t.text==='string'&&t.text.trim()).map(t=>({...textDefaults(),...t,wrapWidth:clamp(Number(t.wrapWidth)||0,0,300)}))}
 const BUILTIN_SIGN='yukin-frame-signature';
 const SIGN_MAX_SIZE=100;
 // Original transparent signature from the user's PHOTO FRAME v3.11.31.
@@ -223,8 +223,49 @@ function drawBackground(ctx,w,h,source=undefined){let b=state.background;ctx.fil
 function drawSlot(ctx,s,i,w,h,preview,source=undefined){if(!s.visible)return;const r=slotRect(s,w,h),unit=Math.min(w,h)/100,img=source===undefined?imageStore.get(s.photo)?.img:source;ctx.save();ctx.translate(r.x+r.w/2,r.y+r.h/2);ctx.rotate(s.rotation*Math.PI/180);ctx.globalAlpha=s.opacity/100;ctx.save();shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.clip();if(solidSlot(s)){ctx.fillStyle=s.solidColor;ctx.fillRect(-r.w/2,-r.h/2,r.w,r.h)}else if(img){drawCover(ctx,img,r.w,r.h,s)}else if(preview){ctx.fillStyle=['#dbe6eb','#d5e0e4','#e6dfe8','#d2dce5','#e5e7e9'][i%5];ctx.fillRect(-r.w/2,-r.h/2,r.w,r.h);let fs=Math.max(8,Math.min(r.w,r.h)*.17);if(r.h>20&&r.w>20){ctx.fillStyle='#758995';ctx.font='600 '+fs+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(i+1),0,0)}}ctx.restore();if(img||solidSlot(s)||preview){const color=slotFrameColor(s),bw=unit*(color?slotFrameWidth(s,state.border):solidSlot(s)?0:Number(state.border)||0);if(bw>0){ctx.save();shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.clip();ctx.strokeStyle=color||state.borderColor;ctx.lineWidth=bw*2;ctx.stroke();ctx.restore()}}ctx.restore()}
 function fontCSS(t,px){const face=frameFontFaces[t.font],family=face?face[1]:t.font==='serif'?'serif':JSON.stringify(t.font);let w=t.weight||'400';if(face){if(w==='400')w=face[0];else if(face[0].startsWith('italic'))w='italic '+w}return w+' '+px+'px '+family+', "Hiragino Kaku Gothic ProN", sans-serif'}
 function rgba(hex,a){let num=parseInt(hex.replace('#',''),16);return 'rgba('+[(num>>16)&255,(num>>8)&255,num&255,a].join(',')+')'}
-function textMetrics(ctx,t,w,h){let fs=t.size*w/100;ctx.font=fontCSS(t,fs);let lines=t.text.split('\n'),sp=t.spacing/100*fs,lh=fs*t.lineHeight/100;let widths=lines.map(l=>Array.from(l).reduce((sum,c,i)=>sum+ctx.measureText(c).width+(i?sp:0),0));return {fs,lines,sp,lh,width:t.vertical?Math.max(1,lines.length)*lh:Math.max(...widths,fs*.5),height:t.vertical?Math.max(1,...lines.map(x=>Array.from(x).length))*Math.max(fs+sp,1):Math.max(1,lines.length)*lh,widths}}
-function drawText(ctx,t,w,h,outline=false){if(!t.visible||!t.text)return;ctx.save();ctx.translate(t.x*w/100,t.y*h/100);ctx.rotate(t.rotation*Math.PI/180);let m=textMetrics(ctx,t,w,h);ctx.globalAlpha=t.opacity/100;ctx.fillStyle=t.color;ctx.textBaseline='middle';ctx.textAlign='left';if(t.shadow){ctx.shadowColor=rgba(t.shadowColor==='auto'?(t.color==='#000000'?'#ffffff':'#000000'):t.shadowColor,t.shadowOpacity/100);ctx.shadowBlur=t.shadowBlur/100*m.fs;ctx.shadowOffsetX=ctx.shadowOffsetY=m.fs*(t.shadowDistance??5)/100}if(t.vertical){m.lines.forEach((line,j)=>{let chars=Array.from(line),x=m.width/2-(j+.5)*m.lh,y=-m.height/2+m.fs/2;if(t.align==='center')y=-(chars.length-1)*(m.fs+m.sp)/2;else if(t.align==='right')y=m.height/2-(chars.length-.5)*(m.fs+m.sp);ctx.textAlign='center';chars.forEach((c,k)=>ctx.fillText(c,x,y+k*(m.fs+m.sp)))})}else m.lines.forEach((line,j)=>{let x=t.align==='left'?-m.width/2:t.align==='right'?m.width/2-m.widths[j]:-m.widths[j]/2,y=(j-(m.lines.length-1)/2)*m.lh;for(let c of Array.from(line)){ctx.fillText(c,x,y);x+=ctx.measureText(c).width+m.sp}});ctx.shadowColor='transparent';ctx.restore()}
+// Text wrapping is non-destructive. Store the flow-axis length as a
+// percentage of output width; 0 uses the natural width, capped to the artwork.
+// Measure at a fixed reference width so a line break never changes merely
+// because the preview and exported canvas have different pixel dimensions.
+function wrapTextLines(lines,limit,advance,sp){
+  const out=[];
+  for(const original of lines){
+    let row='',width=0;
+    // Keep Latin words together, but allow Japanese characters (and long words)
+    // to break. Explicit newlines and intentionally empty lines are retained.
+    const tokens=original.match(/[^\S\r\n]+|[\p{Script=Latin}\p{N}]+(?:[’'-][\p{Script=Latin}\p{N}]+)*|[^\s]/gu)||[];
+    const append=ch=>{width+=advance(ch)+(row?sp:0);row+=ch};
+    const flush=()=>{out.push(row.trimEnd());row='';width=0};
+    for(const token of tokens){
+      const chars=Array.from(token),space=!token.trim(),tw=chars.reduce((n,ch,i)=>n+advance(ch)+(i?sp:0),0);
+      if(row&&width+sp+tw>limit+1e-7)flush();
+      if(!row&&space)continue;
+      for(const ch of chars){
+        if(row&&width+sp+advance(ch)>limit+1e-7)flush();
+        if(!row&&space)continue;
+        append(ch);
+      }
+    }
+    if(row||!original.trim()||!out.length)out.push(row.trimEnd());
+  }
+  return out;
+}
+function textMetrics(ctx,t,w,h){
+  const reference=2048,k=w/reference,refFs=t.size*reference/100,refSp=t.spacing/100*refFs,fs=refFs*k,sp=refSp*k,lh=fs*t.lineHeight/100;
+  ctx.font=fontCSS(t,refFs);const cache=new Map();
+  const advance=ch=>{if(!cache.has(ch))cache.set(ch,ctx.measureText(ch).width);return cache.get(ch)};
+  const vertical=!!t.vertical,step=Math.max(refFs+refSp,1),measure=vertical?()=>step:advance,spacing=vertical?0:refSp;
+  const original=String(t.text||'').replace(/\r\n?/g,'\n').split('\n');
+  const length=line=>Array.from(line).reduce((sum,c,i)=>sum+measure(c)+(i?spacing:0),0);
+  const min=Math.max(refFs*.5,reference*.012,...Array.from(new Set(Array.from(original.join('')))).map(measure));
+  const stored=clamp(Number(t.wrapWidth)||0,0,300),natural=Math.max(min,...original.map(length));
+  const limit=Math.max(min,stored?stored*reference/100:Math.min(natural,(vertical?h/w:1)*reference*.96));
+  const lines=natural>limit+1e-7?wrapTextLines(original,limit,measure,spacing):original;
+  const widths=lines.map(l=>length(l)*k),flow=limit*k;
+  ctx.font=fontCSS(t,fs);
+  return {fs,lines,sp,lh,width:vertical?Math.max(1,lines.length)*lh:flow,height:vertical?flow:Math.max(1,lines.length)*lh,widths,advance:ch=>advance(ch)*k,minFlow:min*k,step:step*k};
+}
+function drawText(ctx,t,w,h,outline=false){if(!t.visible||!t.text)return;ctx.save();ctx.translate(t.x*w/100,t.y*h/100);ctx.rotate(t.rotation*Math.PI/180);let m=textMetrics(ctx,t,w,h);ctx.globalAlpha=t.opacity/100;ctx.fillStyle=t.color;ctx.textBaseline='middle';ctx.textAlign='left';if(t.shadow){ctx.shadowColor=rgba(t.shadowColor==='auto'?(t.color==='#000000'?'#ffffff':'#000000'):t.shadowColor,t.shadowOpacity/100);ctx.shadowBlur=t.shadowBlur/100*m.fs;ctx.shadowOffsetX=ctx.shadowOffsetY=m.fs*(t.shadowDistance??5)/100}if(t.vertical){m.lines.forEach((line,j)=>{let chars=Array.from(line),x=m.width/2-(j+.5)*m.lh,y=-m.height/2+m.step/2;if(t.align==='center')y=-(chars.length-1)*m.step/2;else if(t.align==='right')y=m.height/2-(chars.length-.5)*m.step;ctx.textAlign='center';chars.forEach((c,k)=>ctx.fillText(c,x,y+k*m.step))})}else m.lines.forEach((line,j)=>{let x=t.align==='left'?-m.width/2:t.align==='right'?m.width/2-m.widths[j]:-m.widths[j]/2,y=(j-(m.lines.length-1)/2)*m.lh;for(let c of Array.from(line)){ctx.fillText(c,x,y);x+=m.advance(c)+m.sp}});ctx.shadowColor='transparent';ctx.restore()}
 function signatureRect(s,img,w,h){
   if(!s||!img||!img.width||!img.height)return null;
   const ww=w*s.size/100,hh=ww*img.height/img.width,margin=Math.min(w,h)*.04,vm=Math.min(w,h)*.026,pos=s.position||'free';
@@ -258,7 +299,7 @@ function drawSignature(ctx,w,h,source=undefined){const s=state.signature,img=s&&
   let mode=s.color||'original';if(mode==='auto')mode=signLuminance(ctx,r,w,h)>140?'black':'white';const ink=tintedSign(img,mode);
   ctx.save();ctx.globalAlpha=s.opacity/100;ctx.translate(r.x,r.y);ctx.rotate(s.rotation*Math.PI/180);ctx.drawImage(ink,-r.w/2,-r.h/2,r.w,r.h);ctx.restore()
 }
-function drawSelection(ctx,w,h,mode){ctx.save();ctx.strokeStyle='#8bd5ed';ctx.lineWidth=Math.max(2,Math.min(w,h)/250);ctx.setLineDash([]);if(mode==='photo'){let s=state.slots[selectedSlot];if(s&&s.visible){let r=slotRect(s,w,h);ctx.translate(r.x+r.w/2,r.y+r.h/2);ctx.rotate(s.rotation*Math.PI/180);shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.stroke()}}else if(mode==='text'){let t=state.texts[selectedText];if(t?.visible&&t.text){let m=textMetrics(ctx,t,w,h);ctx.translate(t.x*w/100,t.y*h/100);ctx.rotate(t.rotation*Math.PI/180);ctx.strokeRect(-m.width/2-6,-m.height/2-6,m.width+12,m.height+12)}}else if(mode==='sign'){const s=state.signature,r=signatureRect(s,signatureImage(s),w,h);if(s?.visible&&r){ctx.translate(r.x,r.y);ctx.rotate(s.rotation*Math.PI/180);ctx.strokeRect(-r.w/2-4,-r.h/2-4,r.w+8,r.h+8)}}ctx.restore()}
+function drawSelection(ctx,w,h,mode){ctx.save();ctx.strokeStyle='#8bd5ed';ctx.lineWidth=Math.max(2,Math.min(w,h)/250);ctx.setLineDash([]);if(mode==='photo'){let s=state.slots[selectedSlot];if(s&&s.visible){let r=slotRect(s,w,h);ctx.translate(r.x+r.w/2,r.y+r.h/2);ctx.rotate(s.rotation*Math.PI/180);shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.stroke()}}else if(mode==='text'){let t=state.texts[selectedText];if(t?.visible&&t.text){let g=textGeometry(t,w,h,ctx,true);ctx.translate(g.cx,g.cy);ctx.rotate(g.a);ctx.strokeRect(-g.w/2,-g.h/2,g.w,g.h)}}else if(mode==='sign'){const s=state.signature,r=signatureRect(s,signatureImage(s),w,h);if(s?.visible&&r){ctx.translate(r.x,r.y);ctx.rotate(s.rotation*Math.PI/180);ctx.strokeRect(-r.w/2-4,-r.h/2-4,r.w+8,r.h+8)}}ctx.restore()}
 function paint(canvas,long,preview=false,mode=null){queueMasaFonts(state);let [w,h]=dims(long);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}let ctx=canvas.getContext('2d',{alpha:false});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';drawBackground(ctx,w,h);for(const i of slotStack())drawSlot(ctx,state.slots[i],i,w,h,preview);state.texts.forEach(t=>drawText(ctx,t,w,h));drawSignature(ctx,w,h);if(mode)drawSelection(ctx,w,h,mode)}
 // Preview images are intentionally bounded; original files are decoded one at a
 // time for export only, so export pixels do not depend on preview resolution.
@@ -487,6 +528,30 @@ function sliderDefault(path,def){
 function slider(path,label,min,max,step=1,unit='',def=null){let v=path==='gap'?clamp(Number(at(path))||0,min,max):at(path);def=sliderDefault(path,def);return '<div class="control"><div class="controlHead"><label>'+label+'</label><output data-reset="'+path+'" data-default="'+(def??min)+'">'+Number(v.toFixed(2))+unit+'</output></div><input type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+v+'" data-path="'+path+'" data-unit="'+unit+'" data-default="'+(def??min)+'" aria-label="'+label+'"></div>'}
 function selectControl(path,label,options){return '<div class="control-inline"><label>'+label+'</label><select data-path="'+path+'">'+options.map(o=>{if(!Array.isArray(o))o=[o,o];return '<option value="'+esc(o[0])+'" '+(String(at(path))===String(o[0])?'selected':'')+'>'+esc(o[1])+'</option>'}).join('')+'</select></div>'}
 function color(path,label){return '<div class="control-inline"><label>'+label+'</label><input type="color" data-path="'+path+'" value="'+at(path)+'" aria-label="'+label+'"></div>'}
+function grayHex(value){
+  const n=Math.round(clamp(Number(value)||0,0,100)*255/100),hex=n.toString(16).padStart(2,'0');
+  return '#'+hex+hex+hex;
+}
+function solidLightness(hex){
+  if(!/^#[0-9a-f]{6}$/i.test(hex))return 100;
+  const r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16);
+  return Math.round((.2126*r+.7152*g+.0722*b)*100/255);
+}
+function solidFillControls(path){
+  const value=String(at(path)).toLowerCase(),n=solidLightness(value);
+  return '<div class="solid-fill"><div class="solid-fill-head"><label>塗りつぶし色</label><input type="color" data-path="'+path+'" value="'+value+'" aria-label="塗りつぶし色（任意の色）"><output data-reset="'+path+'" data-default="100">'+n+'%</output></div><div class="solid-fill-row"><button type="button" data-solid-fill="0" aria-pressed="'+(value==='#000000')+'">黒</button><input type="range" min="0" max="100" step="1" value="'+n+'" data-path="'+path+'" data-solid-gray="true" data-default="100" aria-label="塗りつぶし色の明るさ（黒から白）"><button type="button" data-solid-fill="100" aria-pressed="'+(value==='#ffffff')+'">白</button></div></div>';
+}
+// Live synchronization without rebuilding the native range (which would end
+// its drag on iOS). Full colors remain valid; moving the range selects gray.
+function syncSolidFillUI(input,hex){
+  const root=input.closest?.('.solid-fill');if(!root)return;
+  const light=solidLightness(hex),range=root.querySelector('[data-solid-gray]'),swatch=root.querySelector('input[type="color"]'),out=root.querySelector('output');
+  if(range&&range!==input)range.value=String(light);
+  if(swatch&&swatch!==input)swatch.value=hex;
+  if(out)out.textContent=light+'%';
+  for(const button of root.querySelectorAll?.('[data-solid-fill]')||[])button.setAttribute('aria-pressed',String(hex.toLowerCase()===grayHex(button.dataset.solidFill)));
+}
+const solidGrayRange=x=>x?.type==='range'&&x.dataset?.solidGray==='true'&&/^slots\.\d+\.solidColor$/.test(x.dataset.path||'');
 function check(path,label){return '<label class="check"><input type="checkbox" data-path="'+path+'" '+(at(path)?'checked':'')+'>'+label+'</label>'}
 function action(id,label){return '<button data-action="'+id+'">'+label+'</button>'}
 function imageChoices(){return [['','未選択'],...editorPhotoPool().map((p,i)=>[p,'写真 '+(i+1)])]}
@@ -564,7 +629,7 @@ function openEditor(mode){
   editZoom=100;editPan=[0,0];editorDirectMode='position';resetEditGesture();$('editorZoom').value='100';$('editor').dataset.mode=mode;
   $('editorTitle').textContent=mode==='text'?'写真内テキスト':mode==='sign'?'サイン':'写真・コマ編集';
   if(mode==='sign'){if(!state.signature){state.signature=signatureDefaults();checkpoint()}else state.signature={...signatureDefaults(state.signature.photo),position:'free',...state.signature};if(state.signature.photo===BUILTIN_SIGN)ensureBuiltinSign()}
-  $('editor').showModal();renderEditor();drawAll();
+  $('editor').showModal();renderEditor();updateEditorViewport();drawAll();
 }
 function editorObject(){return editorMode==='text'?state.texts[selectedText]:editorMode==='sign'?state.signature:state.slots[selectedSlot]}
 const toolArrow='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16 M9 7l-5 5 5 5 M15 7l5 5-5 5"/></svg>';
@@ -583,7 +648,7 @@ function renderEditor(){
   $('editorTitle').hidden=editorMode==='photo';$('editorDirectModes').hidden=editorMode!=='photo';
   $('editorDirectModes').innerHTML=editorMode==='photo'?[['position','位置'],['frame','コマ'],['swap','入替']].map(([id,label])=>'<button type="button" data-editor-direct="'+id+'" aria-pressed="'+(editorDirectMode===id)+'"><i aria-hidden="true"></i>'+label+'</button>').join(''):'';
   const tools=isText?[['input','✎','入力'],['font','Aa','書体'],['color','◐','色'],['size',toolArrow,'サイズ'],['position','✥','位置'],['weight','B','太さ'],['spacing',toolArrow,'字間'],['leading',toolArrow.replace('<path','<path transform="rotate(90 12 12)"'),'行間'],['shadow','◩','影'],['visibility',obj?.visible?'◉':'◉̸',obj?.visible?'表示':'非表示'],['align',alignIcon(obj?.align),({center:'中央',left:'左',right:'右'}[obj?.align]||'中央')]]:
-    isSign?[['source','▧','サイン'],['color','◐','色'],['size',toolArrow,'サイズ'],['position','✥','位置'],['rotate','↻','回転'],['opacity','◐','透明度'],['visibility',obj?.visible?'◉':'◉̸',obj?.visible?'表示':'非表示']]:
+    isSign?[['source','▧','サイン'],['color','◐','色'],['size',toolArrow,'サイズ'],['position','✥','位置'],['opacity','◐','透明度'],['visibility',obj?.visible?'◉':'◉̸',obj?.visible?'表示':'非表示']]:
     [['position','✥','位置'],['frame','▣','コマ'],['shape','◯','フレーム'],['opacity','◐','透明度'],['layoutSpacing','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="1"/><rect x="7" y="7" width="10" height="10" stroke-dasharray="2 1"/></svg>','余白・枠線']];
   $('editorTools').innerHTML=tools.map(([id,ico,n])=>'<button type="button" data-editor-tool="'+id+'" aria-pressed="'+(id===editorTool||(id==='visibility'&&!!obj&&!obj.visible))+'" '+((!obj&&id!=='input'&&id!=='source'&&id!=='layoutSpacing'||editorMode==='photo'&&solidSlot(obj)&&id==='position')?'disabled':'')+'><b>'+ico+'</b><span>'+n+'</span></button>').join('');
   $('toggleVisible').hidden=isText||isSign;$('alignCenter').hidden=isText||isSign;$('editorAddText').hidden=!isText;$('editorAddSlot').hidden=isText||isSign;$('editorDuplicate').hidden=!isText;
@@ -608,11 +673,10 @@ function renderEditorControls(){
     else switch(editorTool){
       case'color':html='<div class="row">'+[['auto','自動'],['black','黒'],['white','白'],['original','元の色']].filter(([v])=>obj.photo===BUILTIN_SIGN?v!=='original':v==='original'||signHasTransparency(signatureImage(obj))).map(([v,n])=>'<button data-sign-color="'+v+'" aria-pressed="'+String((obj.color||'original')===v)+'">'+n+'</button>').join('')+'</div>';break;
       case'size':html=slider(p+'size','サインサイズ',3,SIGN_MAX_SIZE,.1,'%',15);break;
-      case'position':html=selectControl(p+'position','サイン位置',[['br','右下'],['tr','右上'],['tl','左上'],['bl','左下'],['bc','中央下'],['free','自由配置']])+((obj.position||'free')==='free'?slider(p+'x','左右位置',0,100,.1,'%',50)+slider(p+'y','上下位置',0,100,.1,'%',94):'');break;
-      case'rotate':html=slider(p+'rotation','回転角度',-180,180,1,'°',0);break;
+      case'position':html=selectControl(p+'position','サイン位置',[['br','右下'],['tr','右上'],['tl','左上'],['bl','左下'],['bc','中央下'],['free','自由配置']])+((obj.position||'free')==='free'?slider(p+'x','左右位置',0,100,.1,'%',50)+slider(p+'y','上下位置',0,100,.1,'%',94):'')+slider(p+'rotation','回転角度',-180,180,1,'°',0);break;
       case'opacity':html=slider(p+'opacity','透明度',0,100,1,'%',100);break;
     }
-  }else if(editorMode==='photo'&&editorTool==='layoutSpacing'){html=layoutSpacingControls()}else if(editorMode==='photo'&&obj){switch(editorTool){case'position':if(solidSlot(obj))break;html=slider(p+'px','写真の左右位置',-100,100,1,'%',0)+slider(p+'py','写真の上下位置',-100,100,1,'%',0)+slider(p+'angle','写真の回転',-180,180,1,'°',0)+slider(p+'zoom','写真の拡大',1,5,.01,'倍',1)+'<div class="row">'+check(p+'flipX','左右反転')+check(p+'flipY','上下反転')+'</div>';break;case'frame':html=slider(p+'x','コマの左右位置',-100,100,.1,'%',0)+slider(p+'y','コマの上下位置',-100,100,.1,'%',0)+slider(p+'w','コマの幅',2,150,.1,'%',50)+slider(p+'h','コマの高さ',2,150,.1,'%',50)+slider(p+'rotation','コマの回転',-180,180,1,'°',0);break;case'shape':html=(solidSlot(obj)?color(p+'solidColor','塗りつぶし色'):'')+selectControl(p+'shape','切り抜き形状',[['rect','長方形'],['round','角丸'],['circle','円形（真円）'],['ellipse','楕円']])+selectControl(p+'frame','フレーム色',[['none','なし'],['paper','白'],['black','黒']])+(slotFrameColor(obj)?slider(p+'frameWidth','フレームの太さ',SLOT_FRAME_MIN,SLOT_FRAME_MAX,.1,'%',SLOT_FRAME_DEFAULT):'');break;case'opacity':html=slider(p+'opacity','透明度',0,100,1,'%',100);break}}
+  }else if(editorMode==='photo'&&editorTool==='layoutSpacing'){html=layoutSpacingControls()}else if(editorMode==='photo'&&obj){switch(editorTool){case'position':if(solidSlot(obj))break;html=slider(p+'px','写真の左右位置',-100,100,1,'%',0)+slider(p+'py','写真の上下位置',-100,100,1,'%',0)+slider(p+'angle','写真の回転',-180,180,1,'°',0)+slider(p+'zoom','写真の拡大',1,5,.01,'倍',1)+'<div class="row">'+check(p+'flipX','左右反転')+check(p+'flipY','上下反転')+'</div>';break;case'frame':html=slider(p+'x','コマの左右位置',-100,100,.1,'%',0)+slider(p+'y','コマの上下位置',-100,100,.1,'%',0)+slider(p+'w','コマの幅',2,150,.1,'%',50)+slider(p+'h','コマの高さ',2,150,.1,'%',50)+slider(p+'rotation','コマの回転',-180,180,1,'°',0);break;case'shape':html=(solidSlot(obj)?solidFillControls(p+'solidColor'):'')+selectControl(p+'shape','切り抜き形状',[['rect','長方形'],['round','角丸'],['circle','円形（真円）'],['ellipse','楕円']])+selectControl(p+'frame','フレーム色',[['none','なし'],['paper','白'],['black','黒']])+(slotFrameColor(obj)?slider(p+'frameWidth','フレームの太さ',SLOT_FRAME_MIN,SLOT_FRAME_MAX,.1,'%',SLOT_FRAME_DEFAULT):'');break;case'opacity':html=slider(p+'opacity','透明度',0,100,1,'%',100);break}}
   $('editorControls').dataset.tool=editorTool;$('editorControls').innerHTML=html;$('editor').classList.toggle?.('controls-closed',!html);
 }
 function textInput(){
@@ -660,6 +724,44 @@ const FRAME_HANDLES=[[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
 function frameBounds(g){
   const co=Math.cos(g.a),si=Math.sin(g.a),ellipse=g.shape==='circle'||g.shape==='ellipse',x=ellipse?Math.hypot(co*g.w/2,si*g.h/2):Math.abs(co)*g.w/2+Math.abs(si)*g.h/2,y=ellipse?Math.hypot(si*g.w/2,co*g.h/2):Math.abs(si)*g.w/2+Math.abs(co)*g.h/2;
   return {x:[g.cx-x,g.cx,g.cx+x],y:[g.cy-y,g.cy,g.cy+y]};
+}
+// The selected text's two flow-axis edges resize the box (not the glyphs).
+// Vertical writing uses upper/lower edges. Use the same rotated geometry for
+// the visible border, hit testing and snapping, independent of preview zoom.
+function textGeometry(t,w,h,ctx,outline=false){
+  const m=textMetrics(ctx,t,w,h),pad=outline?6:0;
+  return {cx:t.x*w/100,cy:t.y*h/100,w:m.width+2*pad,h:m.height+2*pad,a:(Number(t.rotation)||0)*Math.PI/180,shape:'rect',minFlow:m.minFlow,vertical:!!t.vertical};
+}
+function textHandleHit(x,y,c){
+  const t=state.texts[selectedText];if(!t?.visible||!t.text.trim()||document.activeElement?.id==='editorTextValue')return null;
+  const b=c.getBoundingClientRect(),kx=b.width/c.width,ky=b.height/c.height;
+  if(!kx||!ky)return null;
+  const g=textGeometry(t,c.width,c.height,c.getContext('2d'),true),{u,v}=frameAxes(g),dx=(x-b.left)/kx-g.cx,dy=(y-b.top)/ky-g.cy,lx=dx*u[0]+dy*u[1],ly=dx*v[0]+dy*v[1];
+  const flow=t.vertical?ly:lx,cross=t.vertical?lx:ly,half=(t.vertical?g.h:g.w)/2,crossHalf=(t.vertical?g.w:g.h)/2;
+  const flowScale=t.vertical?Math.hypot(v[0]*kx,v[1]*ky):Math.hypot(u[0]*kx,u[1]*ky);
+  const crossScale=t.vertical?Math.hypot(u[0]*kx,u[1]*ky):Math.hypot(v[0]*kx,v[1]*ky);
+  const tol=Math.min(10/flowScale,half*.65);
+  if(Math.abs(Math.abs(flow)-half)<=tol&&Math.abs(cross)<=crossHalf+6/crossScale)return flow<0?-1:1;
+  return null;
+}
+function textSnapTargets(c,selected){
+  const x=[0,c.width/2,c.width],y=[0,c.height/2,c.height],ctx=c.getContext('2d');
+  state.texts.forEach((t,i)=>{if(i===selected||!t.visible||!t.text.trim()||Number(t.opacity)===0)return;const b=frameBounds(textGeometry(t,c.width,c.height,ctx));x.push(...b.x);y.push(...b.y)});
+  return {x,y};
+}
+function moveText(g,dx,dy,c,targets,old={}){
+  const loX=-c.width*.2,hiX=c.width*1.2,loY=-c.height*.2,hiY=c.height*1.2;
+  const q={...g,cx:clamp(g.cx+dx,loX,hiX),cy:clamp(g.cy+dy,loY,hiY)},r=frameBounds(q),b=c.getBoundingClientRect(),guides={};
+  const a=snapDelta(r.x,targets.x,7*c.width/Math.max(1,b.width),old.x),d=snapDelta(r.y,targets.y,7*c.height/Math.max(1,b.height),old.y);
+  if(a&&q.cx+a.d>=loX&&q.cx+a.d<=hiX){q.cx+=a.d;guides.x=a.line}
+  if(d&&q.cy+d.d>=loY&&q.cy+d.d<=hiY){q.cy+=d.d;guides.y=d.line}
+  return {q,guides};
+}
+function resizeTextWidth(g,handle,dx,dy,c){
+  const {u,v}=frameAxes(g),axis=g.vertical?v:u,length=g.vertical?g.h:g.w;
+  const next=clamp(length+handle*(dx*axis[0]+dy*axis[1]),g.minFlow,Math.max(length,g.minFlow,Math.min(c.width*3,g.vertical?c.height:c.width)));
+  const shift=(next-length)*handle/2;
+  return {wrapWidth:next/c.width*100,x:clamp((g.cx+axis[0]*shift)/c.width*100,-20,120),y:clamp((g.cy+axis[1]*shift)/c.height*100,-20,120)};
 }
 function frameHandleHit(x,y,c){
   const s=state.slots[selectedSlot];if(!s?.visible)return null;
@@ -749,14 +851,15 @@ function resizeFrame(g,handle,dx,dy,c,targets,old={},circle=false){
   return {q,guides};
 }
 function renderEditOverlay(){
-  const overlay=$('editOverlay');if(!$('editor').open||editorMode!=='photo'||editorDirectMode!=='frame'){overlay.innerHTML='';return}
-  const c=$('editCanvas'),b=c.getBoundingClientRect(),stage=$('editStage').getBoundingClientRect(),kx=b.width/c.width,ky=b.height/c.height,x=b.left-stage.left,y=b.top-stage.top,s=state.slots[selectedSlot];
-  if(!s?.visible||!kx||!ky){overlay.innerHTML='';return}
-  const g=editorGeometry(s,c),guides=gesture?.guides||{};
+  const overlay=$('editOverlay'),textMode=editorMode==='text',frameMode=editorMode==='photo'&&editorDirectMode==='frame';
+  if(!$('editor').open||(!textMode&&!frameMode)||(textMode&&document.activeElement?.id==='editorTextValue')){overlay.innerHTML='';return}
+  const c=$('editCanvas'),b=c.getBoundingClientRect(),stage=$('editStage').getBoundingClientRect(),kx=b.width/c.width,ky=b.height/c.height,x=b.left-stage.left,y=b.top-stage.top,s=textMode?state.texts[selectedText]:state.slots[selectedSlot];
+  if(!s?.visible||!kx||!ky||(textMode&&!s.text.trim())){overlay.innerHTML='';return}
+  const g=textMode?textGeometry(s,c.width,c.height,c.getContext('2d'),true):editorGeometry(s,c),guides=gesture?.guides||{};
   let html='';
   if(Number.isFinite(guides.x))html+='<i class="edit-guide edit-guide-x" style="left:'+(x+guides.x*kx)+'px;top:'+y+'px;height:'+b.height+'px"></i>';
   if(Number.isFinite(guides.y))html+='<i class="edit-guide edit-guide-y" style="top:'+(y+guides.y*ky)+'px;left:'+x+'px;width:'+b.width+'px"></i>';
-  for(const p of FRAME_HANDLES){const [xx,yy]=framePoint(g,...p);html+='<i class="edit-handle" style="left:'+(x+xx*kx)+'px;top:'+(y+yy*ky)+'px"></i>'}
+  for(const p of textMode?(s.vertical?[[0,-1],[0,1]]:[[-1,0],[1,0]]):FRAME_HANDLES){const [xx,yy]=framePoint(g,...p);html+='<i class="edit-handle" style="left:'+(x+xx*kx)+'px;top:'+(y+yy*ky)+'px"></i>'}
   overlay.innerHTML=html;
 }
 
@@ -771,6 +874,9 @@ function beginEditGesture(mode,handle=null){
   if(mode==='object'&&editorMode==='sign'&&initial){const r=signatureRect(obj,signatureImage(obj),c.width,c.height);if(r){initial.x=r.x/c.width*100;initial.y=r.y/c.height*100}}
   gesture={mode,initial,p:[...pts.values()].map(a=>[...a]),zoom:editZoom,pan:[...editPan],changed:false,moved:false,handle,guides:{},timer:null,source:selectedSlot,photo:obj?.photo,stage:$('editStage'),canvas:c};
   if(mode==='frame'){gesture.geom=editorGeometry(obj,c);gesture.targets=snapTargets(c,selectedSlot)}
+  if(editorMode==='text'&&obj&&(mode==='object'||mode==='text-width')){
+    gesture.geom=textGeometry(obj,c.width,c.height,c.getContext('2d'));gesture.targets=textSnapTargets(c,selectedText);
+  }
   if(mode==='swap-pending'){const g=gesture;g.timer=setTimeout(()=>editorSwapHold(g),350)}
 }
 function editorSwapPosition(g,x,y){
@@ -795,7 +901,11 @@ function editDown(id,x,y){
   const c=$('editCanvas'),xy=local({clientX:x,clientY:y},c),inside=xy.every(v=>v>=0&&v<=1);
   if(!pts.size){
     let hit=false,handle=null;
-    if(inside&&editorMode==='text'){const i=hitText(...xy,c);if(i>=0){selectedText=i;hit=true;if(editorTool==='input')editorTool=''}}
+    if(editorMode==='text'){
+      handle=textHandleHit(x,y,c);
+      if(handle)hit=true;else if(inside){const i=hitText(...xy,c);if(i>=0){selectedText=i;hit=true}}
+      if(hit&&editorTool==='input')editorTool='';
+    }
     else if(inside&&editorMode==='sign')hit=hitSignature(...xy,c);
     else if(editorMode==='photo'){
       if(editorDirectMode==='frame')handle=frameHandleHit(x,y,c);
@@ -805,13 +915,14 @@ function editDown(id,x,y){
     if(hit){document.activeElement?.blur?.();renderEditor();drawAll()}
     pts.set(id,[x,y]);
     let mode=hit?'object':'view';
+    if(hit&&editorMode==='text'&&handle)mode='text-width';
     if(hit&&editorMode==='photo'&&editorDirectMode==='frame')mode='frame';
     if(hit&&editorMode==='photo'&&editorDirectMode==='position'&&solidSlot(state.slots[selectedSlot]))mode='view';
     if(hit&&editorMode==='photo'&&editorDirectMode==='swap')mode=state.slots[selectedSlot]?.photo?'swap-pending':'view';
     beginEditGesture(mode,handle);
   }else{
     if(gesture?.changed)checkpoint();
-    let mode=gesture?.mode||'view';if(editorMode==='photo'&&editorDirectMode!=='position')mode='view';
+    let mode=gesture?.mode||'view';if(mode==='text-width')mode='object';if(editorMode==='photo'&&editorDirectMode!=='position')mode='view';
     if(gesture){clearTimeout(gesture.timer);mainPreviewRemoveOverlay(gesture)}
     pts.set(id,[x,y]);beginEditGesture(mode);lastEditTap=null;drawAll();
   }
@@ -820,6 +931,24 @@ function editDown(id,x,y){
 const editCenter=points=>points.reduce((p,q)=>[p[0]+q[0]/points.length,p[1]+q[1]/points.length],[0,0]);
 const editLength=p=>Math.hypot(p[1][0]-p[0][0],p[1][1]-p[0][1]);
 const editAngle=p=>Math.atan2(p[1][1]-p[0][1],p[1][0]-p[0][0]);
+// A narrow magnetic detent makes right angles easy to reach, without
+// quantizing other rotations or changing an object during a pure move.
+const ROTATION_SNAP_IN=3,ROTATION_SNAP_OUT=5;
+const wrapRotation=v=>((v+540)%360+360)%360-180;
+function snapRotation(value,lock=null){
+  let target=lock!=null&&Math.abs(value-lock)<=ROTATION_SNAP_OUT?lock:null;
+  const nearest=Math.round(value/90)*90;
+  if(target==null&&Math.abs(value-nearest)<=ROTATION_SNAP_IN)target=nearest||0;
+  return {value:target??value,target};
+}
+function gestureRotation(g,initial,delta,count){
+  if(count<2)return initial;
+  if(!g.rotationMoved&&Math.abs(wrapRotation(delta))<.5)return initial;
+  g.rotationMoved=true;
+  const next=snapRotation(wrapRotation(initial+delta),g.rotationLock);
+  g.rotationLock=next.target;
+  return next.value;
+}
 function editMove(id,x,y){
   if(!pts.has(id)||!gesture)return false;
   pts.set(id,[x,y]);let g=gesture,p=[...pts.values()],a=g.p;
@@ -838,19 +967,25 @@ function editMove(id,x,y){
     editPan=[c[0]-cx+(g.pan[0]+cx-d[0])*k,c[1]-cy+(g.pan[1]+cy-d[1])*k];setEditorZoom(z);return true;
   }
   const obj=editorObject(),initial=g.initial,canvas=$('editCanvas'),r=canvas.getBoundingClientRect();if(!obj||!initial)return false;
-  const dx=mx/Math.max(1,r.width)*100,dy=my/Math.max(1,r.height)*100,wrap=v=>((v+540)%360+360)%360-180;
+  const dx=mx/Math.max(1,r.width)*100,dy=my/Math.max(1,r.height)*100;
   if(g.mode==='frame'){
     if(!g.changed){g.snapshot=JSON.stringify(state);frameRebase(canvas);g.targets=snapTargets(canvas,selectedSlot)}
     const xx=mx/Math.max(1,r.width)*canvas.width,yy=my/Math.max(1,r.height)*canvas.height;
     const result=g.handle?resizeFrame(g.geom,g.handle,xx,yy,canvas,g.targets,g.guides,obj.shape==='circle'):moveFrame(g.geom,xx,yy,canvas,g.targets,g.guides);
     Object.assign(obj,frameCoord(result.q,canvas));g.guides=result.guides;
+  }else if(g.mode==='text-width'){
+    Object.assign(obj,resizeTextWidth(g.geom,g.handle,dx*canvas.width/100,dy*canvas.height/100,canvas));
   }else if(editorMode==='text'||editorMode==='sign'){
     const sign=editorMode==='sign';obj.x=clamp(initial.x+dx,sign?0:-20,sign?100:120);obj.y=clamp(initial.y+dy,sign?0:-20,sign?100:120);
-    if(sign)obj.position='free';obj.size=clamp(initial.size*scale,sign?3:.1,sign?SIGN_MAX_SIZE:Math.max(30,initial.size));obj.rotation=wrap(initial.rotation+rot);
+    if(sign)obj.position='free';obj.size=clamp(initial.size*scale,sign?3:.1,sign?SIGN_MAX_SIZE:Math.max(30,initial.size));obj.rotation=gestureRotation(g,initial.rotation,rot,p.length);
+    if(!sign){
+      if(p.length>=2){if(initial.wrapWidth)obj.wrapWidth=clamp(initial.wrapWidth*obj.size/initial.size,0,300);g.guides={}}
+      else{const result=moveText(g.geom,dx*canvas.width/100,dy*canvas.height/100,canvas,g.targets,g.guides);obj.x=result.q.cx/canvas.width*100;obj.y=result.q.cy/canvas.height*100;g.guides=result.guides}
+    }
   }else{
     const sr=slotRect(obj,canvas.width,canvas.height),a=-(obj.rotation||0)*Math.PI/180,xx=dx*canvas.width,yy=dy*canvas.height;
     obj.px=clamp(initial.px+(xx*Math.cos(a)-yy*Math.sin(a))/sr.w,-100,100);obj.py=clamp(initial.py+(xx*Math.sin(a)+yy*Math.cos(a))/sr.h,-100,100);
-    obj.zoom=clamp(initial.zoom*scale,1,5);obj.angle=wrap(initial.angle+rot);
+    obj.zoom=clamp(initial.zoom*scale,1,5);obj.angle=gestureRotation(g,initial.angle,rot,p.length);
   }
   g.changed=true;requestDraw();return true;
 }
@@ -863,6 +998,7 @@ function editEnd(id,x,y,commit=true){
     return true;
   }
   if(!commit&&g.mode==='frame'&&g.snapshot){state=JSON.parse(g.snapshot)}
+  else if(!commit&&editorMode==='text'&&g.initial&&editorObject()){Object.assign(editorObject(),g.initial)}
   else if(g.changed)checkpoint();
   if(!commit){resetEditGesture();renderEditorControls();drawAll();return false}
   if(pts.size){beginEditGesture(g.mode);gesture.moved=true;drawAll();return true}
@@ -960,8 +1096,23 @@ if(editorNativeTouch)for(const [type,fn] of [['touchstart',editDown],['touchmove
   editorStage.addEventListener(type,e=>{if(e.cancelable)e.preventDefault();for(const t of e.changedTouches)fn('edit-touch-'+t.identifier,t.clientX,t.clientY)},{passive:false});
 }
 for(const type of ['gesturestart','gesturechange','gestureend','contextmenu'])$('editor').addEventListener(type,e=>{if(e.cancelable)e.preventDefault()});
+let editorViewportBaseline=null;
 function updateEditorViewport(){
-  const dialog=$('editor'),v=window.visualViewport,typing=dialog.open&&document.activeElement?.id==='editorTextValue';
+  const dialog=$('editor'),v=window.visualViewport;
+  let typing=dialog.open&&editorMode==='text'&&document.activeElement?.id==='editorTextValue';
+  if(v&&Number.isFinite(v.height)){
+    const width=v.width||window.innerWidth||0,height=v.height;
+    if(!typing||!editorViewportBaseline||Math.abs(editorViewportBaseline.width-width)>30){
+      editorViewportBaseline={width,height:typing?Math.max(height,window.innerHeight||height):height,keyboard:false};
+    }
+    const b=editorViewportBaseline;
+    if(typing&&b.height-height>100)b.keyboard=true;
+    // iOS can dismiss its software keyboard without immediately blurring
+    // the textarea. Restore the controls when the visual viewport recovers.
+    if(typing&&b.keyboard&&b.height-height<45){
+      typing=false;b.keyboard=false;b.height=height;document.activeElement?.blur?.();
+    }
+  }else if(!typing)editorViewportBaseline=null;
   dialog.classList.toggle?.('typing',!!typing);
   if(typing&&v){dialog.style.setProperty?.('--edit-vh',v.height+'px');dialog.style.setProperty?.('--edit-vtop',v.offsetTop+'px')}else{dialog.style.removeProperty?.('--edit-vh');dialog.style.removeProperty?.('--edit-vtop')}
   if(dialog.open)applyEditorPreviewView();
@@ -1565,8 +1716,28 @@ async function exportImage(){
   }catch(e){toast(e.name==='FontUnavailable'?e.message:'画像の生成に失敗しました。出力解像度を下げて再試行してください。');console.error(e)}
   finally{loading=false;$('export').disabled=false;$('export').textContent='画像の保存'}
 }
-document.addEventListener('input',e=>{let x=e.target,p=x.dataset.path;if(x.dataset.editorText){let t=state.texts.find(t=>t.id===x.dataset.editorText);if(t){t.text=x.value;t.visible=true;renderEditorSlots();$('editorDuplicate').disabled=!t.text.trim();requestDraw()}return}if(!p)return;if(x.type==='range'||x.type==='color'){setPath(p,x.type==='range'?Number(x.value):x.value);let out=x.closest('.control')?.querySelector('output');if(out)out.textContent=Number(Number(x.value).toFixed(2))+(x.dataset.unit||'');requestDraw()}});
-document.addEventListener('change',e=>{let x=e.target,p=x.dataset.path;if(x.dataset.editorText){checkpoint();return}if(p){let val=x.type==='checkbox'?x.checked:x.type==='range'?Number(x.value):x.value;if(p.endsWith('.vertical'))val=val==='true'||val===true;if(p==='signature.position'&&val==='free'){const c=$('editCanvas'),r=signatureRect(state.signature,signatureImage(),c.width,c.height);if(r){state.signature.x=r.x/c.width*100;state.signature.y=r.y/c.height*100}}if(p.endsWith('.photo')||p==='background.image')val=val||null;if(p.endsWith('.photo')||p==='background.image'||p==='background.mode'){state.photoPool=editorPhotoPool();state.bgRestore=null}setPath(p,val);if(p.endsWith('.photo')||p==='background.image'||p==='background.mode')rememberEditorPhotos();checkpoint();if(x.type==='range'||x.type==='color'){if(p.endsWith('.solidColor')&&$('editor').open)renderEditorSlots();drawAll()}else refresh();if(p.endsWith('.font')){const t=state.texts[Number(p.split('.')[1])];if(!MASA_FONT_KEYS.has(t.font))document.fonts.load(fontCSS(t,20),t.text+' A1').then(drawAll).catch(()=>{})}}});
+// Only the four angle parameters have magnetic slider detents. Native
+// keyboard arrows can still select each exact degree for fine adjustment.
+const angleRangeLocks=new WeakMap(),angleKeyboardRanges=new WeakSet();
+const isAngleRange=el=>el?.type==='range'&&/^(?:texts\.\d+\.rotation|slots\.\d+\.(?:angle|rotation)|signature\.rotation)$/.test(el.dataset?.path||'');
+function angleRangeValue(el,final=false){
+  let value=Number(el.value);
+  if(!isAngleRange(el))return value;
+  if(!angleKeyboardRanges.has(el)){
+    const next=snapRotation(value,angleRangeLocks.get(el));
+    value=next.value;
+    if(next.target==null)angleRangeLocks.delete(el);else angleRangeLocks.set(el,next.target);
+    el.value=String(value);
+  }
+  if(final)angleRangeLocks.delete(el);
+  return value;
+}
+const angleKey=e=>isAngleRange(e.target)&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key);
+document.addEventListener('keydown',e=>{if(angleKey(e)){angleRangeLocks.delete(e.target);angleKeyboardRanges.add(e.target)}},true);
+document.addEventListener('keyup',e=>{if(isAngleRange(e.target))angleKeyboardRanges.delete(e.target)},true);
+document.addEventListener('focusout',e=>{if(isAngleRange(e.target)){angleKeyboardRanges.delete(e.target);angleRangeLocks.delete(e.target)}},true);
+document.addEventListener('input',e=>{let x=e.target,p=x.dataset.path;if(x.dataset.editorText){let t=state.texts.find(t=>t.id===x.dataset.editorText);if(t){t.text=x.value;t.visible=true;renderEditorSlots();$('editorDuplicate').disabled=!t.text.trim();requestDraw()}return}if(!p)return;if(x.type==='range'||x.type==='color'){const value=solidGrayRange(x)?grayHex(x.value):x.type==='range'?angleRangeValue(x):x.value;setPath(p,value);if(p.endsWith('.solidColor'))syncSolidFillUI(x,value);else{let out=x.closest('.control')?.querySelector('output');if(out)out.textContent=Number(Number(value).toFixed(2))+(x.dataset.unit||'')}requestDraw()}});
+document.addEventListener('change',e=>{let x=e.target,p=x.dataset.path;if(x.dataset.editorText){checkpoint();return}if(p){let val=solidGrayRange(x)?grayHex(x.value):x.type==='checkbox'?x.checked:x.type==='range'?angleRangeValue(x,true):x.value;if(isAngleRange(x)){const out=x.closest?.('.control')?.querySelector('output');if(out)out.textContent=Number(val.toFixed(2))+(x.dataset.unit||'°')}if(p.endsWith('.vertical'))val=val==='true'||val===true;if(p==='signature.position'&&val==='free'){const c=$('editCanvas'),r=signatureRect(state.signature,signatureImage(),c.width,c.height);if(r){state.signature.x=r.x/c.width*100;state.signature.y=r.y/c.height*100}}if(p.endsWith('.photo')||p==='background.image')val=val||null;if(p.endsWith('.photo')||p==='background.image'||p==='background.mode'){state.photoPool=editorPhotoPool();state.bgRestore=null}setPath(p,val);if(p.endsWith('.photo')||p==='background.image'||p==='background.mode')rememberEditorPhotos();checkpoint();if(x.type==='range'||x.type==='color'){if(p.endsWith('.solidColor')&&$('editor').open){syncSolidFillUI(x,val);renderEditorSlots()}drawAll()}else refresh();if(p.endsWith('.font')){const t=state.texts[Number(p.split('.')[1])];if(!MASA_FONT_KEYS.has(t.font))document.fonts.load(fontCSS(t,20),t.text+' A1').then(drawAll).catch(()=>{})}}});
 // Double taps on every range input, including both independent preview zoom controls.
 // Detect short taps instead of relying on iOS to emit a synthetic dblclick.
 let lastRangeTap=null,rangePress=null,recentRangeReset=null;
@@ -1577,10 +1748,11 @@ function resetRange(el){
   if(key==='zoom'){setMainPreviewZoom(100);return}
   if(key==='editorZoom'){setEditorZoom(100);return}
   const value=sliderDefault(key,Number(el.dataset.default));
-  if(Number.isFinite(value)&&at(key)!==undefined)mutate(()=>setPath(key,value));
+  if(Number.isFinite(value)&&at(key)!==undefined)mutate(()=>setPath(key,solidGrayRange(el)?grayHex(value):value));
 }
 function rangeStart(el,x,y,id,now=Date.now()){
   const key=rangeKey(el);if(!key){lastRangeTap=null;rangePress=null;return}
+  if(isAngleRange(el)){angleRangeLocks.delete(el);angleKeyboardRanges.delete(el)}
   rangePress={el,key,x,y,id,now,moved:false,second:!!(lastRangeTap&&lastRangeTap.key===key&&now-lastRangeTap.time<=350&&Math.hypot(x-lastRangeTap.x,y-lastRangeTap.y)<=32)};
 }
 function rangeMove(x,y,id){if(rangePress?.id===id&&Math.hypot(x-rangePress.x,y-rangePress.y)>14){rangePress.moved=true;lastRangeTap=null}}
@@ -1607,7 +1779,7 @@ if(touchRanges){
 }
 // Fallback for desktop double-click and browsers that omit pointer events.
 document.addEventListener('dblclick',e=>{const key=rangeKey(e.target);if(!key)return;e.preventDefault();if(recentRangeReset?.key===key&&Date.now()-recentRangeReset.time<500)return;resetRange(e.target)},true);
-document.addEventListener('click',e=>{let b=e.target.closest('button,output');if(!b)return;let d=b.dataset;if(d.cat){category=d.cat;expanded=false;renderTemplates()}if(d.template){mutate(()=>chooseEditorTemplate(d.template))}if(d.action==='registerEditorFont'){fontRegistrationKey=state.texts[selectedText]?.font;$('editorFontFile').click()}else if(d.action)doAction(d.action);if(d.reset)mutate(()=>setPath(d.reset,sliderDefault(d.reset,Number(d.default))));if(d.layer)mutate(()=>setPath(d.layer+'.visible',!at(d.layer+'.visible')));if(d.moveLayer)moveLayer(d.moveLayer,+d.dir);if(d.editorIndex!==undefined){checkpoint();if(editorMode==='text'){selectedText=+d.editorIndex;editorTool=''}else selectedSlot=+d.editorIndex;renderEditor();drawAll()}if(d.editorDirect)setEditorDirectMode(d.editorDirect);if(d.editorAdd)addText(false);if(d.editorTool){checkpoint();if(d.editorTool==='visibility'){const o=editorObject();if(o)mutate(()=>o.visible=!o.visible)}else if(d.editorTool==='align'){const o=editorObject();if(o)mutate(()=>o.align=({center:'left',left:'right',right:'center'}[o.align]||'center'))}else if(d.editorTool==='input')textInput();else{editorTool=editorTool===d.editorTool?'':d.editorTool;renderEditor();drawAll()}}if(d.signColor&&state.signature&&editorMode==='sign')mutate(()=>{state.signature.color=d.signColor;state.signature.visible=true});if(d.presetMove!==undefined)movePreset(+d.presetMove,+d.presetDir);});
+document.addEventListener('click',e=>{let b=e.target.closest('button,output');if(!b)return;let d=b.dataset;if(d.cat){category=d.cat;expanded=false;renderTemplates()}if(d.template){mutate(()=>chooseEditorTemplate(d.template))}if(d.action==='registerEditorFont'){fontRegistrationKey=state.texts[selectedText]?.font;$('editorFontFile').click()}else if(d.action)doAction(d.action);if(d.reset)mutate(()=>setPath(d.reset,d.reset.endsWith('.solidColor')?grayHex(Number(d.default)):sliderDefault(d.reset,Number(d.default))));if(d.layer)mutate(()=>setPath(d.layer+'.visible',!at(d.layer+'.visible')));if(d.moveLayer)moveLayer(d.moveLayer,+d.dir);if(d.editorIndex!==undefined){checkpoint();if(editorMode==='text'){selectedText=+d.editorIndex;editorTool=''}else selectedSlot=+d.editorIndex;renderEditor();drawAll()}if(d.editorDirect)setEditorDirectMode(d.editorDirect);if(d.editorAdd)addText(false);if(d.editorTool){checkpoint();if(d.editorTool==='visibility'){const o=editorObject();if(o)mutate(()=>o.visible=!o.visible)}else if(d.editorTool==='align'){const o=editorObject();if(o)mutate(()=>o.align=({center:'left',left:'right',right:'center'}[o.align]||'center'))}else if(d.editorTool==='input')textInput();else{editorTool=editorTool===d.editorTool?'':d.editorTool;renderEditor();drawAll()}}if(d.solidFill!==undefined&&editorMode==='photo'&&solidSlot(state.slots[selectedSlot]))mutate(()=>state.slots[selectedSlot].solidColor=grayHex(d.solidFill));if(d.signColor&&state.signature&&editorMode==='sign')mutate(()=>{state.signature.color=d.signColor;state.signature.visible=true});if(d.presetMove!==undefined)movePreset(+d.presetMove,+d.presetDir);});
 [['file','photos'],['replaceFile','replace'],['addSlotFile','slotAdd'],['bgFile','bg'],['signFile','sign']].forEach(([id,mode])=>$(id).onchange=e=>{let files=[...e.target.files];e.target.value='';handleFiles(files,mode)});
 $('ratio').onchange=e=>mutate(()=>state.ratio=e.target.value);['customW','customH'].forEach(id=>$(id).onchange=e=>mutate(()=>state[id]=clamp(+e.target.value||1,1,100)));$('countFilter').onchange=e=>{filter=e.target.value;expanded=false;renderTemplates()};$('flipH').onclick=()=>flip('x');$('flipV').onclick=()=>flip('y');$('format').onchange=e=>mutate(()=>state.format=e.target.value);$('resolution').onchange=e=>mutate(()=>state.resolution=e.target.value==='original'?'original':+e.target.value);$('pixelMode').onclick=()=>mutate(()=>state.outputMode='pixel');$('mbMode').onclick=()=>mutate(()=>state.outputMode='mb');$('mbLimit').onchange=e=>mutate(()=>state.mbLimit=e.target.value);$('keepExif').onchange=e=>mutate(()=>state.keepExif=e.target.checked);$('editorFontFile').onchange=e=>{const f=e.target.files[0],key=fontRegistrationKey;e.target.value='';fontRegistrationKey=null;registerLocalFont(key,f)};
 $('undo').onclick=()=>undo(-1);$('redo').onclick=()=>undo(1);$('editorUndo').onclick=()=>undo(-1);$('editorRedo').onclick=()=>undo(1);$('reset').onclick=()=>{if(confirm('編集内容を初期化しますか？（読み込んだ写真は残します）'))mutate(()=>{const active=placedPhotos(),pool=editorPhotoPool(),order=photoOrderFor(active,pool),prepared=state.preparedLayout;state=base();state.photoPool=pool;state.photoOrder=order;state.preparedLayout=prepared;applyGalleryLayout(active)})};$('zoom').oninput=e=>{mainPreviewCancel();setMainPreviewZoom(e.target.value)};$('zoomReset').onclick=()=>{mainPreviewCancel();setMainPreviewZoom(100)};$('full').onclick=mainFullOpen;
