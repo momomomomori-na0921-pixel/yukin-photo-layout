@@ -67,7 +67,7 @@ function flowChoosePreset(index){
   if(!t)return false;
   const raw=clone(p.data),defaults=base();
   const data={...defaults,...raw,photos:[],signature:signaturePreset(raw.signature),background:{...defaults.background,...raw.background,image:null}};
-  data.slots=raw.slots.map(s=>({...cropDefaults(),id:uid(),shape:'rect',frame:'none',rotation:0,free:!!raw.free,...s,photo:null,initialRect:s.initialRect||{x:s.x,y:s.y,w:s.w,h:s.h}}));
+  data.slots=raw.slots.map(s=>normalizeSlotFrame({...cropDefaults(),id:uid(),shape:'rect',frame:'none',rotation:0,free:!!raw.free,...s,photo:null,initialRect:s.initialRect||{x:s.x,y:s.y,w:s.w,h:s.h}},data.border));
   normalizeOutputSettings(data);data.texts=cleanTexts(raw.texts);if(data.signature)ensureBuiltinSign();
   data.ratio=FLOW_RATIOS.includes(data.ratio)?data.ratio:defaults.ratio;
   data.customW=clamp(Number(data.customW)||4,1,100);data.customH=clamp(Number(data.customH)||5,1,100);
@@ -216,7 +216,7 @@ function flowDraft(){
   const d=base();
   d.template=t.id;d.ratio=flow.ratio;d.customW=flow.customW;d.customH=flow.customH;
   flowReconcile();d.photos=flow.photos.slice(0,t.rects.length);d.slots=slotsFor(t,flow.placement);
-  d.free=!!t.free;d.border=t.border||0;
+  d.free=!!t.free;d.border=0;
   d.background.mode=flow.bg?'photo':'color';d.background.image=flow.bg;
   // If a full-bleed grid would hide the chosen background entirely, reveal it with a
   // small initial outer margin. It remains adjustable (including zero) in the editor.

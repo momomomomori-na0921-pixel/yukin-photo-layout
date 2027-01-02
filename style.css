@@ -391,3 +391,61 @@ html:has(#flowFullDialog:not([hidden])),html:has(#fullDialog:not([hidden])){over
 #presetSort:disabled{opacity:.45}
 #presetStatus{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 #presetStatus:empty{display:none}
+
+/* 1.4.16 — compact portrait photo/slot transform controls.
+   Keep each native range comfortably tall, put its label and value on
+   the same line, and leave maximum space for the live artwork. */
+@media (orientation:portrait){
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]){
+    max-height:min(34dvh,216px);padding:4px 7px;
+  }
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .control{
+    display:grid;grid-template-columns:8.2em minmax(0,1fr) 4.3em;grid-template-areas:"label range value";
+    align-items:center;column-gap:5px;row-gap:0;margin:0;min-height:28px;font-size:11px;
+  }
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .controlHead{display:contents}
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .controlHead label{
+    grid-area:label;font-size:11px;white-space:nowrap;line-height:1.15;
+  }
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .controlHead output{
+    grid-area:value;text-align:right;white-space:nowrap;font-size:11px;line-height:1.15;
+  }
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) input[type="range"]{
+    grid-area:range;min-width:0;width:100%;height:26px;margin:0;
+  }
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .check{
+    min-height:25px;font-size:11px;line-height:1.15;margin:0;
+  }
+  .editor[data-mode="photo"] .editor-controls:is([data-tool="position"],[data-tool="frame"]) .row{
+    gap:8px;margin:0;min-height:26px;align-items:center;
+  }
+  .editor[data-mode="photo"] .editor-controls[data-tool="frame"] .row button{
+    min-height:27px;padding:2px 8px;font-size:11px;flex:1;
+  }
+}
+
+/* 1.4.18 — Three mutually exclusive direct-manipulation modes, no extra row. */
+.editor .editor-top #editorDirectModes{display:flex;flex:1 1 auto;min-width:0;gap:4px;align-items:center}
+.editor .editor-top #editorDirectModes[hidden],.editor .editor-top #editorTitle[hidden]{display:none!important}
+.editor #editorDirectModes button{display:flex;align-items:center;justify-content:center;gap:3px;min-width:0;flex:1 1 auto;font-size:clamp(10px,3.1vw,12px);padding:4px 3px;min-height:28px;border:1px solid #555b61;border-radius:6px;white-space:nowrap;line-height:1.2;background:#33373b;color:#e6ebee}
+.editor #editorDirectModes button[aria-pressed="true"]{background:#a9dbea;color:#193f4b;border-color:#a9dbea}
+.editor #editorDirectModes i{display:grid;place-items:center;flex:none;width:13px;height:13px;border:1px solid currentColor;border-radius:3px;font-style:normal;font-size:11px;line-height:1}
+.editor #editorDirectModes [aria-pressed="true"] i::after{content:"✓"}
+.editor[data-mode="photo"] .editor-top #editorZoom{flex:0 1 25%;max-width:25%;min-width:24px}
+.editor[data-mode="photo"] .editor-top #editorZoomReset{flex:none;padding:3px 5px;min-width:39px;font-size:12px}
+#editOverlay{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+#editOverlay .edit-handle{position:absolute;width:10px;height:10px;border-radius:50%;background:#78c8e7;border:1.5px solid #fff;box-shadow:0 0 0 1px #316c7d;transform:translate(-50%,-50%)}
+#editOverlay .edit-guide{position:absolute;background:#efa8c5;box-shadow:0 0 0 .25px #9d517a;z-index:1}
+#editOverlay .edit-guide-x{width:1px;transform:translateX(-50%)}
+#editOverlay .edit-guide-y{height:1px;transform:translateY(-50%)}
+#editOverlay .edit-handle{z-index:2}
+@media(orientation:landscape) and (max-height:600px){
+  .editor #editorDirectModes button{min-height:23px;font-size:10px;padding:2px;gap:2px}
+  .editor #editorDirectModes i{width:11px;height:11px;font-size:9px}
+}
+@media(max-width:340px){
+  .editor .editor-top{gap:3px}
+  .editor .editor-top #editorDirectModes{gap:2px}
+  .editor #editorDirectModes button{padding:3px 2px;gap:2px}
+  .editor #editorDirectModes i{width:11px;height:11px}
+}

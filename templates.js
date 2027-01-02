@@ -35,7 +35,7 @@ addT('サイドストーリー','MOSAIC',[[0,0,16,100],[16,0,84,34],[16,34,84,34
 addT('エディトリアル','ART',[[16,5,68,29],[16,35.5,68,32],[16,69,68,26],[0,50,14,45],[86,5,14,47]],{free:true,bg:true});
 addT('フォトエッセイ','ART',[[12,8,76,54],[12,65,42,23]],{free:true,bg:true});
 addT('余白と2枚','ART',[[9,9,82,38],[22,53,69,36]],{free:true,bg:true});
-addT('ギャラリーカード','LAYER',[[8,17,84,52]],{free:true,bg:true,border:.3});
+addT('ギャラリーカード','LAYER',[[8,17,84,52]],{free:true,bg:true});
 addT('ギャラリー2枚','LAYER',[[9,14,82,31],[9,48,82,31]],{free:true,bg:true});
 addT('展示ポスター','LAYER',[[10,42,80,44]],{free:true,bg:true});
 addT('センター縦長','LAYER',[[19,12.5,62,75]],{free:true,bg:true});
@@ -45,9 +45,9 @@ addT('フローティング4枚','LAYER',[[11,16,38,45],[54,10,33,26],[51,38,38,
 addT('ステップレイヤー','LAYER',[[13,10,77,23],[22,39,68,23],[36,68,54,22]],{free:true,bg:true});
 addT('背景＋4段','LAYER',[[11,6,78,29],[11,36,78,9],[11,46,78,19],[11,66,78,28]],{free:true,bg:true});
 addT('ストーリー＋文章','LAYER',[[12.5,11,75,28],[12.5,41,75,28]],{free:true,bg:true});
-addT('ワイド2段・細枠','LAYER',[[3,19,94,30],[3,52,94,30]],{free:true,bg:true,border:.25});
-addT('センターオーバーレイ','ART',[[4,4,92,44],[4,52,92,44],[30,30,40,40]],{free:true,bg:true,decorLast:'paper'});
-addT('サークルフレーム','ART',[[4,4,92,44],[4,52,92,44],[12,28,76,44]],{free:true,bg:true,shapeLast:'circle',decorLast:'classic'});
+addT('ワイド2段','LAYER',[[3,19,94,30],[3,52,94,30]],{free:true,bg:true});
+addT('センターオーバーレイ','ART',[[4,4,92,44],[4,52,92,44],[30,30,40,40]],{free:true,bg:true});
+addT('サークルフレーム','ART',[[4,4,92,44],[4,52,92,44],[12,28,76,44]],{free:true,bg:true,shapeLast:'circle'});
 addT('ラウンドコラージュ','ART',[[12,11,56,46],[39,48,48,40]],{free:true,bg:true,shapeAll:'circle'});
 addT('フリーフローティング','LAYER',[[9,10,51,35],[45,39,45,35],[12,73,43,20]],{free:true,bg:true});
 
@@ -91,9 +91,9 @@ addT('サークル・ソロ','ART',[[11,11,78,78]],{free:true,bg:true,shapeAll:'
 addT('大小サークル','ART',[[7,8,70,70],[58,60,36,36]],{free:true,bg:true,shapeAll:'circle'});
 addT('サークル3枚','ART',[[8,8,58,58],[58,32,35,35],[24,62,48,35]],{free:true,bg:true,shapeAll:'circle'});
 addT('サークル4枚','ART',[[7,7,45,45],[52,13,40,40],[10,53,34,34],[48,51,46,46]],{free:true,bg:true,shapeAll:'circle'});
-addT('スクエア＆サークル','ART',[[9,10,72,58],[50,52,45,45]],{free:true,bg:true,shapes:['rect','circle'],decorLast:'paper'});
+addT('スクエア＆サークル','ART',[[9,10,72,58],[50,52,45,45]],{free:true,bg:true,shapes:['rect','circle']});
 addT('ワイド＆2サークル','ART',[[7,10,86,48],[10,57,40,36],[50,53,42,42]],{free:true,bg:true,shapes:['rect','circle','circle']});
 addT('サークルと短冊','ART',[[8,7,24,85],[36,8,56,60],[53,65,37,27]],{free:true,bg:true,shapes:['rect','circle','rect']});
 addT('ギャラリー・アシンメトリー','ART',[[6,8,61,39],[72,5,22,53],[14,52,39,41],[58,63,35,30]],{free:true,bg:true});
-addT('フォト・レイヤード','ART',[[9,9,70,49],[38,38,54,52],[8,66,42,26]],{free:true,bg:true,decorLast:'paper'});
-addT('アート5枚','ART',[[8,7,84,28],[6,39,30,49],[40,39,52,32],[40,74,52,20],[23,27,43,43]],{free:true,bg:true,shapes:['rect','rect','rect','rect','circle'],decorLast:'paper'});
+addT('フォト・レイヤード','ART',[[9,9,70,49],[38,38,54,52],[8,66,42,26]],{free:true,bg:true});
+addT('アート5枚','ART',[[8,7,84,28],[6,39,30,49],[40,39,52,32],[40,74,52,20],[23,27,43,43]],{free:true,bg:true,shapes:['rect','rect','rect','rect','circle']});
