@@ -476,6 +476,7 @@ html:has(#flowFullDialog:not([hidden])),html:has(#fullDialog:not([hidden])){over
 }
 
 /* 1.4.20 — equal-width buttons, fit the longer labels without wrapping. */
+.editor[data-mode="photo"] .editor-tools [data-editor-tool="shape"] span,
 .editor[data-mode="photo"] .editor-tools [data-editor-tool="layoutSpacing"] span{
   white-space:nowrap;word-break:keep-all;font-size:clamp(8px,2.5vw,11px);
 }
@@ -483,6 +484,7 @@ html:has(#flowFullDialog:not([hidden])),html:has(#fullDialog:not([hidden])){over
   white-space:nowrap;word-break:keep-all;font-size:clamp(7px,2.25vw,11px);
 }
 @media(orientation:landscape) and (max-height:600px){
-  .editor[data-mode="photo"] .editor-tools [data-editor-tool="layoutSpacing"] span{font-size:10px}
+  .editor[data-mode="photo"] .editor-tools [data-editor-tool="shape"] span,
+.editor[data-mode="photo"] .editor-tools [data-editor-tool="layoutSpacing"] span{font-size:10px}
   .editor[data-mode="photo"] .editor-footer #alignCenter span{font-size:9px}
 }
