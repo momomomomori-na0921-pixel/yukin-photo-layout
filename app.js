@@ -154,6 +154,18 @@ function normalizeSlotFrame(s,border=0){
   s.frameWidth=width;
   return s;
 }
+// Slot identity and logical numbering never depend on layer order.
+const solidSlot=s=>typeof s?.solidColor==='string'&&/^#[0-9a-f]{6}$/i.test(s.solidColor);
+function slotStack(project=state){
+  return project.slots.map((s,i)=>({s,i,z:Number.isFinite(s.stackOrder)?s.stackOrder:i})).sort((a,b)=>a.z-b.z||a.i-b.i).map(v=>v.i);
+}
+function reorderSlotStack(from,to){
+  const order=slotStack(),at=order.indexOf(from),dest=order.indexOf(to);
+  if(at<0||dest<0||at===dest)return false;
+  order.splice(at,1);order.splice(dest,0,from);
+  mutate(()=>{order.forEach((i,z)=>state.slots[i].stackOrder=z);selectedSlot=from});return true;
+}
+function nextSlotStack(){return Math.max(-1,...state.slots.map((s,i)=>Number.isFinite(s.stackOrder)?s.stackOrder:i))+1}
 function slotsFor(t,picks,old=[]){return t.rects.map((r,i)=>({id:uid(),x:r[0],y:r[1],w:r[2],h:r[3],initialRect:{x:r[0],y:r[1],w:r[2],h:r[3]},photo:old[i]?.photo||picks[i]||null,shape:templateShape(t,i),frame:'none',frameWidth:SLOT_FRAME_DEFAULT,rotation:0,free:!!t.free,...cropDefaults()}))}
 function fillSlots(t,keep=false){const old=keep?state.slots||[]:[];state.template=t.id;state.free=!!t.free;state.slots=slotsFor(t,state.photos,old);state.border=0;selectedSlot=0;}
 state=base();fillSlots(TEMPLATES.find(t=>t.id===state.template));checkpoint();
@@ -177,7 +189,7 @@ function freeSlotSpacing(s,r,w,h,gap){
   const distances=[Infinity,Infinity,Infinity,Infinity],eps=Math.min(w,h)*1e-7;
   const constrain=(i,d)=>{if(d>=-eps)distances[i]=Math.min(distances[i],Math.max(0,d))};
   for(const other of state.slots){
-    if(other===s||other.id===s.id)continue;
+    if(other===s||other.id===s.id||other.overlaySlot||solidSlot(other))continue;
     const q=fitShapeBounds(baseSlotRect(other,w,h),other.shape);
     constrain(0,r.x-q.x-q.w);constrain(1,r.y-q.y-q.h);
     constrain(2,q.x-r.x-r.w);constrain(3,q.y-r.y-r.h);
@@ -193,6 +205,7 @@ function freeSlotSpacing(s,r,w,h,gap){
 }
 function slotRect(s,w,h){
   const unit=Math.min(w,h)/100,gap=((Number(state.gap)||0)-(Number(s.directGap)||0))*unit,r=baseSlotRect(s,w,h);
+  if(s.overlaySlot||solidSlot(s))return fitShapeBounds(r,s.shape);
   if(s.free){
     const shaped=fitShapeBounds(r,s.shape);
     return gap&&state.slots.length>1?freeSlotSpacing(s,shaped,w,h,gap):shaped;
@@ -207,7 +220,7 @@ function pointInShape(x,y,w,h,shape){if(shape==='ellipse'||shape==='circle'){con
 function shapePath(ctx,x,y,w,h,shape){ctx.beginPath();if(shape==='ellipse'||shape==='circle'){let rx=shape==='circle'?Math.min(w,h)/2:w/2,ry=shape==='circle'?rx:h/2;ctx.ellipse(x+w/2,y+h/2,rx,ry,0,0,Math.PI*2)}else if(shape==='round'){if(ctx.roundRect)ctx.roundRect(x,y,w,h,Math.min(w,h)*.13);else ctx.rect(x,y,w,h)}else ctx.rect(x,y,w,h)}
 function drawCover(ctx,img,w,h,opt,extra=1){let a=(opt.angle||0)*Math.PI/180,cos=Math.abs(Math.cos(a)),sin=Math.abs(Math.sin(a));let scale=Math.max((w*cos+h*sin)/img.width,(w*sin+h*cos)/img.height)*(opt.zoom||1)*extra;let iw=img.width*scale,ih=img.height*scale;let dx=(opt.px||0)/100*w,dy=(opt.py||0)/100*h;let ca=Math.cos(a),sa=Math.sin(a),mx=Math.max(0,(iw-w*cos-h*sin)/2),my=Math.max(0,(ih-w*sin-h*cos)/2),u=clamp(dx*ca+dy*sa,-mx,mx),v=clamp(-dx*sa+dy*ca,-my,my);ctx.save();ctx.translate(u*ca-v*sa,u*sa+v*ca);ctx.rotate(a);ctx.scale(opt.flipX?-1:1,opt.flipY?-1:1);ctx.drawImage(img,-iw/2,-ih/2,iw,ih);ctx.restore()}
 function drawBackground(ctx,w,h,source=undefined){let b=state.background;ctx.fillStyle=b.color;ctx.fillRect(0,0,w,h);let img=b.mode==='photo'?(source===undefined?imageStore.get(b.image)?.img:source):null;if(img&&b.visible!==false){ctx.save();ctx.translate(w/2,h/2);ctx.globalAlpha=b.opacity/100;let blur=b.blur*Math.min(w,h)/750;if('filter'in ctx){ctx.filter='blur('+blur+'px) brightness('+b.brightness+'%) saturate('+b.saturation+'%)';drawCover(ctx,img,w,h,b,1+blur*4/Math.min(w,h))}else if(b.blur||b.brightness!==100||b.saturation!==100){let factor=b.blur?Math.max(.012,1/(1+b.blur*.8)):1;let temp=document.createElement('canvas');temp.width=Math.max(2,Math.round(Math.min(1200,w)*factor));temp.height=Math.max(2,Math.round(temp.width*h/w));let tc=temp.getContext('2d');tc.translate(temp.width/2,temp.height/2);drawCover(tc,img,temp.width,temp.height,b);if(b.brightness!==100||b.saturation!==100){let d=tc.getImageData(0,0,temp.width,temp.height),sat=b.saturation/100,br=b.brightness/100;for(let i=0;i<d.data.length;i+=4){let r=d.data[i],g=d.data[i+1],bl=d.data[i+2],l=.2126*r+.7152*g+.0722*bl;d.data[i]=(l+(r-l)*sat)*br;d.data[i+1]=(l+(g-l)*sat)*br;d.data[i+2]=(l+(bl-l)*sat)*br}tc.putImageData(d,0,0)}ctx.imageSmoothingEnabled=true;ctx.drawImage(temp,-w/2,-h/2,w,h)}else drawCover(ctx,img,w,h,b);ctx.restore();if(b.overlay){ctx.save();ctx.globalAlpha=b.overlay/100;ctx.fillStyle=b.overlayColor;ctx.fillRect(0,0,w,h);ctx.restore()}}}
-function drawSlot(ctx,s,i,w,h,preview,source=undefined){if(!s.visible)return;const r=slotRect(s,w,h),unit=Math.min(w,h)/100,img=source===undefined?imageStore.get(s.photo)?.img:source;ctx.save();ctx.translate(r.x+r.w/2,r.y+r.h/2);ctx.rotate(s.rotation*Math.PI/180);ctx.globalAlpha=s.opacity/100;ctx.save();shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.clip();if(img){drawCover(ctx,img,r.w,r.h,s)}else if(preview){ctx.fillStyle=['#dbe6eb','#d5e0e4','#e6dfe8','#d2dce5','#e5e7e9'][i%5];ctx.fillRect(-r.w/2,-r.h/2,r.w,r.h);let fs=Math.max(8,Math.min(r.w,r.h)*.17);if(r.h>20&&r.w>20){ctx.fillStyle='#758995';ctx.font='600 '+fs+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(i+1),0,0)}}ctx.restore();if(img||preview){const color=slotFrameColor(s),bw=unit*(color?slotFrameWidth(s,state.border):Number(state.border)||0);if(bw>0){ctx.save();shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.clip();ctx.strokeStyle=color||state.borderColor;ctx.lineWidth=bw*2;ctx.stroke();ctx.restore()}}ctx.restore()}
+function drawSlot(ctx,s,i,w,h,preview,source=undefined){if(!s.visible)return;const r=slotRect(s,w,h),unit=Math.min(w,h)/100,img=source===undefined?imageStore.get(s.photo)?.img:source;ctx.save();ctx.translate(r.x+r.w/2,r.y+r.h/2);ctx.rotate(s.rotation*Math.PI/180);ctx.globalAlpha=s.opacity/100;ctx.save();shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.clip();if(solidSlot(s)){ctx.fillStyle=s.solidColor;ctx.fillRect(-r.w/2,-r.h/2,r.w,r.h)}else if(img){drawCover(ctx,img,r.w,r.h,s)}else if(preview){ctx.fillStyle=['#dbe6eb','#d5e0e4','#e6dfe8','#d2dce5','#e5e7e9'][i%5];ctx.fillRect(-r.w/2,-r.h/2,r.w,r.h);let fs=Math.max(8,Math.min(r.w,r.h)*.17);if(r.h>20&&r.w>20){ctx.fillStyle='#758995';ctx.font='600 '+fs+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(i+1),0,0)}}ctx.restore();if(img||solidSlot(s)||preview){const color=slotFrameColor(s),bw=unit*(color?slotFrameWidth(s,state.border):solidSlot(s)?0:Number(state.border)||0);if(bw>0){ctx.save();shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.clip();ctx.strokeStyle=color||state.borderColor;ctx.lineWidth=bw*2;ctx.stroke();ctx.restore()}}ctx.restore()}
 function fontCSS(t,px){const face=frameFontFaces[t.font],family=face?face[1]:t.font==='serif'?'serif':JSON.stringify(t.font);let w=t.weight||'400';if(face){if(w==='400')w=face[0];else if(face[0].startsWith('italic'))w='italic '+w}return w+' '+px+'px '+family+', "Hiragino Kaku Gothic ProN", sans-serif'}
 function rgba(hex,a){let num=parseInt(hex.replace('#',''),16);return 'rgba('+[(num>>16)&255,(num>>8)&255,num&255,a].join(',')+')'}
 function textMetrics(ctx,t,w,h){let fs=t.size*w/100;ctx.font=fontCSS(t,fs);let lines=t.text.split('\n'),sp=t.spacing/100*fs,lh=fs*t.lineHeight/100;let widths=lines.map(l=>Array.from(l).reduce((sum,c,i)=>sum+ctx.measureText(c).width+(i?sp:0),0));return {fs,lines,sp,lh,width:t.vertical?Math.max(1,lines.length)*lh:Math.max(...widths,fs*.5),height:t.vertical?Math.max(1,...lines.map(x=>Array.from(x).length))*Math.max(fs+sp,1):Math.max(1,lines.length)*lh,widths}}
@@ -246,7 +259,7 @@ function drawSignature(ctx,w,h,source=undefined){const s=state.signature,img=s&&
   ctx.save();ctx.globalAlpha=s.opacity/100;ctx.translate(r.x,r.y);ctx.rotate(s.rotation*Math.PI/180);ctx.drawImage(ink,-r.w/2,-r.h/2,r.w,r.h);ctx.restore()
 }
 function drawSelection(ctx,w,h,mode){ctx.save();ctx.strokeStyle='#8bd5ed';ctx.lineWidth=Math.max(2,Math.min(w,h)/250);ctx.setLineDash(mode==='text'||mode==='sign'||(mode==='photo'&&editorDirectMode==='frame')?[]:[Math.min(w,h)/85,Math.min(w,h)/130]);if(mode==='photo'){let s=state.slots[selectedSlot];if(s&&s.visible){let r=slotRect(s,w,h);ctx.translate(r.x+r.w/2,r.y+r.h/2);ctx.rotate(s.rotation*Math.PI/180);shapePath(ctx,-r.w/2,-r.h/2,r.w,r.h,s.shape);ctx.stroke()}}else if(mode==='text'){let t=state.texts[selectedText];if(t?.visible&&t.text){let m=textMetrics(ctx,t,w,h);ctx.translate(t.x*w/100,t.y*h/100);ctx.rotate(t.rotation*Math.PI/180);ctx.strokeRect(-m.width/2-6,-m.height/2-6,m.width+12,m.height+12)}}else if(mode==='sign'){const s=state.signature,r=signatureRect(s,signatureImage(s),w,h);if(s?.visible&&r){ctx.translate(r.x,r.y);ctx.rotate(s.rotation*Math.PI/180);ctx.strokeRect(-r.w/2-4,-r.h/2-4,r.w+8,r.h+8)}}ctx.restore()}
-function paint(canvas,long,preview=false,mode=null){queueMasaFonts(state);let [w,h]=dims(long);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}let ctx=canvas.getContext('2d',{alpha:false});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';drawBackground(ctx,w,h);state.slots.forEach((s,i)=>drawSlot(ctx,s,i,w,h,preview));state.texts.forEach(t=>drawText(ctx,t,w,h));drawSignature(ctx,w,h);if(mode)drawSelection(ctx,w,h,mode)}
+function paint(canvas,long,preview=false,mode=null){queueMasaFonts(state);let [w,h]=dims(long);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}let ctx=canvas.getContext('2d',{alpha:false});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';drawBackground(ctx,w,h);for(const i of slotStack())drawSlot(ctx,state.slots[i],i,w,h,preview);state.texts.forEach(t=>drawText(ctx,t,w,h));drawSignature(ctx,w,h);if(mode)drawSelection(ctx,w,h,mode)}
 // Preview images are intentionally bounded; original files are decoded one at a
 // time for export only, so export pixels do not depend on preview resolution.
 const WORK_IMAGE_LONG=1800;
@@ -278,7 +291,7 @@ async function paintExport(canvas,long,project=clone(state)){
   const ctx=canvas.getContext('2d',{alpha:false});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
   const b=project.background;
   await withOriginal(b.mode==='photo'&&b.visible!==false?b.image:null,img=>withProject(project,()=>drawBackground(ctx,w,h,img)));
-  for(let i=0;i<project.slots.length;i++){const slot=project.slots[i];if(!slot.visible)continue;await withOriginal(slot.photo,img=>withProject(project,()=>drawSlot(ctx,slot,i,w,h,false,img)))}
+  for(const i of slotStack(project)){const slot=project.slots[i];if(!slot.visible)continue;await withOriginal(slot.photo,img=>withProject(project,()=>drawSlot(ctx,slot,i,w,h,false,img)))}
   withProject(project,()=>project.texts.forEach(t=>drawText(ctx,t,w,h)));
   if(project.signature?.visible&&project.signature.photo===BUILTIN_SIGN){const img=await ensureBuiltinSign();withProject(project,()=>drawSignature(ctx,w,h,img))}else await withOriginal(project.signature?.visible?project.signature.photo:null,img=>withProject(project,()=>drawSignature(ctx,w,h,img)));
 }
@@ -328,7 +341,7 @@ function drawAll(){
   if($('editor').open){paint($('editCanvas'),1200,true,editorMode);applyEditorPreviewView()}
   else if(mainFullIsOpen()){paint($('fullCanvas'),1600,false);applyFullPreviewView()}
   else{paint($('preview'),1000,true);applyMainPreviewView()}
-  let [w,h]=dims(outputLong(state));$('info').textContent=(state.ratio==='custom'?state.customW+':'+state.customH:state.ratio)+' · '+w+' × '+h+' px'+(state.outputMode==='mb'&&state.mbLimit!=='original'?' 以下':'');$('fillInfo').textContent=state.slots.filter(s=>s.photo&&s.visible).length+' / '+state.slots.length+' コマ';$('zoomReset').textContent=$('zoom').value+'%';$('editorZoomReset').textContent=editZoom+'%';
+  let [w,h]=dims(outputLong(state));$('info').textContent=(state.ratio==='custom'?state.customW+':'+state.customH:state.ratio)+' · '+w+' × '+h+' px'+(state.outputMode==='mb'&&state.mbLimit!=='original'?' 以下':'');$('fillInfo').textContent=state.slots.filter(s=>(s.photo||solidSlot(s))&&s.visible).length+' / '+state.slots.length+' コマ';$('zoomReset').textContent=$('zoom').value+'%';$('editorZoomReset').textContent=editZoom+'%';
 }
 // Existing BASIC designs are preferred; for one photo or counts beyond the
 // catalog, generate a full-bleed equal-cell grid without changing template IDs.
@@ -339,9 +352,9 @@ function basicForCount(n){
   const rows=n/cols;
   return {id:'auto-basic-'+n,name:n===1?'1枚':n+'分割',category:'BASIC',rects:grid(cols,rows)};
 }
-function currentT(){return TEMPLATES.find(t=>t.id===state.template)||(String(state.template).startsWith('auto-basic-')?basicForCount(state.slots.length):null)}
+function currentT(){return TEMPLATES.find(t=>t.id===state.template)||(String(state.template).startsWith('auto-basic-')?basicForCount(state.slots.filter(s=>!solidSlot(s)).length):null)}
 const uniquePhotos=ids=>[...new Set(ids.filter(Boolean))];
-function placedPhotos(){return uniquePhotos(state.slots.map(s=>s.photo))}
+function placedPhotos(){return uniquePhotos(state.slots.filter(s=>!solidSlot(s)).map(s=>s.photo))}
 function editorPhotoPool(){return uniquePhotos([...(state.photoPool||[]),...state.photos,...placedPhotos(),state.background.image])}
 function photoOrderFor(active,pool){
   const valid=new Set(pool),activeSet=new Set(active);
@@ -359,11 +372,11 @@ function rememberEditorPhotos(){
 // output, text, border, margin and background settings. Reuse image cropping
 // on temporary BASIC grids; restore the exact prepared slot geometry at its count.
 function applyGalleryLayout(active){
-  const previous=state.slots,prepared=state.preparedLayout;
+  const previous=state.slots,prepared=state.preparedLayout,decorations=slotStack().map(i=>previous[i]).filter(solidSlot);
   state.photos=active.slice();
   if(prepared&&active.length===prepared.count){
     state.template=prepared.template;state.free=prepared.free;
-    state.slots=prepared.slots.map((s,i)=>({...clone(s),photo:active[i]||null}));
+    state.slots=prepared.slots.filter(s=>!solidSlot(s)).map((s,i)=>({...clone(s),photo:active[i]||null}));
   }else{
     const t=basicForCount(active.length);
     state.template=t.id;state.free=false;state.slots=slotsFor(t,active);
@@ -372,6 +385,7 @@ function applyGalleryLayout(active){
       if(old)for(const k of ['zoom','px','py','angle','flipX','flipY'])s[k]=old[k];
     }
   }
+  for(const solid of decorations)state.slots.push({...solid,stackOrder:nextSlotStack()});
   selectedSlot=0;chosenPhoto=null;filter='auto';category='ALL';$('countFilter').value='auto';
 }
 function changeGallerySelection(ids,pool,order){
@@ -419,12 +433,12 @@ function adoptEditorPhotos(ids){
 }
 function chooseEditorTemplate(id){
   const t=TEMPLATES.find(t=>t.id===id)||(id===currentT()?.id?currentT():null);if(!t)return;
-  rememberEditorPhotos();fillSlots(t);rememberEditorPhotos();
+  const decorations=slotStack().map(i=>state.slots[i]).filter(solidSlot);rememberEditorPhotos();fillSlots(t);for(const solid of decorations)state.slots.push({...solid,stackOrder:nextSlotStack()});rememberEditorPhotos();
 }
 function thumbHTML(t,aspect=ratio()){
   const h=100/aspect,pad=Math.min(100,h)*.009,colors=['#b2cad6','#91aebf','#c8c9db','#b4c0cc','#d2c6d5','#9bbcc9'];
-  return '<svg viewBox="0 0 100 '+h+'" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="'+h+'" fill="'+(t.bg?'#dce4e8':'#f1f3f4')+'"/>'+t.rects.map((r,i)=>{
-    const sh=templateShape(t,i),b=fitShapeBounds({x:r[0]+pad,y:r[1]*h/100+pad,w:Math.max(.1,r[2]-2*pad),h:Math.max(.1,r[3]*h/100-2*pad)},sh),fill=colors[i%6];
+  return '<svg viewBox="0 0 100 '+h+'" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="'+h+'" fill="'+(t.bg?'#dce4e8':'#f1f3f4')+'"/>'+(t.stackIndices||t.rects.map((_,i)=>i)).map(i=>{
+    const r=t.rects[i],sh=templateShape(t,i),b=fitShapeBounds({x:r[0]+pad,y:r[1]*h/100+pad,w:Math.max(.1,r[2]-2*pad),h:Math.max(.1,r[3]*h/100-2*pad)},sh),fill=t.solidColors?.[i]||colors[i%6];
     if(sh==='circle')return '<circle cx="'+(b.x+b.w/2)+'" cy="'+(b.y+b.h/2)+'" r="'+b.w/2+'" fill="'+fill+'"/>';
     if(sh==='ellipse')return '<ellipse cx="'+(b.x+b.w/2)+'" cy="'+(b.y+b.h/2)+'" rx="'+b.w/2+'" ry="'+b.h/2+'" fill="'+fill+'"/>';
     return '<rect x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" fill="'+fill+'" rx="'+(sh==='round'?Math.min(b.w,b.h)*.13:0)+'"/>';
@@ -444,7 +458,7 @@ function renderThumbs(){
   const pool=editorPhotoPool(),active=placedPhotos(),el=$('thumbs'),scroll=el.scrollLeft||0;
   $('photoCount').textContent=active.length+'枚';
   el.innerHTML=pool.map((id,j)=>{
-    const index=state.slots.findIndex(s=>s.photo===id),bg=state.background.mode==='photo'&&state.background.image===id;
+    const index=state.slots.filter(s=>!solidSlot(s)).findIndex(s=>s.photo===id),bg=state.background.mode==='photo'&&state.background.image===id;
     const item=imageStore.get(id),im=item?.img,w=item?.sourceWidth||im?.naturalWidth||im?.width||1,h=item?.sourceHeight||im?.naturalHeight||im?.height||1;
     const scale=Math.min(84/h,160/w),tw=Math.max(1,w*scale),th=Math.max(1,h*scale),key=esc(id);
     return '<div class="thumb editor-thumb '+(index>=0?'placed ':'')+(bg?'is-bg ':'')+(chosenPhoto===id?'chosen':'')+'" style="--thumb-width:'+Math.max(58,tw).toFixed(2)+'px;--thumb-height:'+Math.max(58,th).toFixed(2)+'px">'+
@@ -478,24 +492,25 @@ function action(id,label){return '<button data-action="'+id+'">'+label+'</button
 function imageChoices(){return [['','未選択'],...editorPhotoPool().map((p,i)=>[p,'写真 '+(i+1)])]}
 function renderSettings(){$('spacingControls').innerHTML=slider('outer','外側余白',0,20,.1,'%',0)+slider('gap','写真間の余白',state.slots.some(s=>s.free)?-10:0,10,.1,'%',0)+slider('border','写真枠線',0,5,.1,'%',0)+color('borderColor','枠線色');$('bgControls').innerHTML=selectControl('background.mode','背景',[['color','単色'],['photo','写真']])+color('background.color','背景色')+(state.background.mode==='photo'?selectControl('background.image','背景写真',imageChoices())+'<button data-action="bgAdd">別の背景写真を選択</button>'+slider('background.zoom','拡大',1,5,.01,'倍',1)+slider('background.px','左右位置',-100,100,1,'%',0)+slider('background.py','上下位置',-100,100,1,'%',0)+slider('background.angle','回転',-180,180,1,'°',0)+slider('background.blur','ぼかし',0,100,1,'%',0)+slider('background.brightness','明るさ',0,200,1,'%',100)+slider('background.saturation','彩度',0,200,1,'%',100)+slider('background.opacity','透明度',0,100,1,'%',100)+color('background.overlayColor','オーバーレイ色')+slider('background.overlay','オーバーレイ濃度',0,100,1,'%',0):'');renderOutputSettings()}
 function refresh(){selectedSlot=clamp(selectedSlot,0,Math.max(0,state.slots.length-1));selectedText=clamp(selectedText,0,Math.max(0,state.texts.length-1));$('ratio').value=state.ratio;$('customRatio').hidden=state.ratio!=='custom';$('customW').value=state.customW;$('customH').value=state.customH;renderThumbs();renderTemplates();renderSettings();renderPresets();if($('editor').open)renderEditor();updateHistory();drawAll()}
-function moveLayer(path,dir){let [arr,ii]=path.split('.'),i=+ii,a=state[arr],to=i+dir;if(to<0||to>=a.length)return;mutate(()=>{[a[i],a[to]]=[a[to],a[i]];if(arr==='slots')selectedSlot=to;else selectedText=to})}
-function doAction(id){let s=state.slots[selectedSlot];if(id==='replace'){if(s&&!loading&&$('editor').open)$('replaceFile').click()}else if(id==='bgAdd')$('bgFile').click();else if(id==='swap'){if(!s)return;let n=prompt('入れ替えるコマ番号 (1〜'+state.slots.length+')',String(Math.min(state.slots.length,selectedSlot+2)));if(n===null)return;let i=Number(n)-1;if(Number.isInteger(i)&&i>=0&&i<state.slots.length)mutate(()=>{[s.photo,state.slots[i].photo]=[state.slots[i].photo,s.photo]})}else if(id==='slotUp'||id==='slotDown')moveLayer('slots.'+selectedSlot,id==='slotUp'?1:-1);else if(id==='slotDelete'){if(state.slots.length<=1){toast('コマは1つ以上必要です');return}mutate(()=>{state.photoPool=editorPhotoPool();state.slots.splice(selectedSlot,1);rememberEditorPhotos()})}else if(id==='signBuiltin'){if(loading||editorMode!=='sign')return;ensureBuiltinSign();mutate(()=>state.signature={...signatureDefaults(),...state.signature,photo:BUILTIN_SIGN,color:'auto',visible:true})}else if(id==='signImport'){if(!loading&&editorMode==='sign')$('signFile').click()}else if(id==='textWhite'||id==='textBlack'){if(editorMode==='text'&&state.texts[selectedText])mutate(()=>state.texts[selectedText].color=id==='textWhite'?'#ffffff':'#000000')}else if(id==='signRemove')mutate(()=>state.signature=null)}
+function moveLayer(path,dir){let [arr,ii]=path.split('.'),i=+ii,a=state[arr],to=i+dir;if(arr==='slots'){const order=slotStack();return reorderSlotStack(i,order[order.indexOf(i)+dir])}if(to<0||to>=a.length)return;mutate(()=>{[a[i],a[to]]=[a[to],a[i]];if(arr==='slots')selectedSlot=to;else selectedText=to})}
+function doAction(id){let s=state.slots[selectedSlot];if(id==='replace'){if(s&&!solidSlot(s)&&!loading&&$('editor').open)$('replaceFile').click()}else if(id==='bgAdd')$('bgFile').click();else if(id==='swap'){if(!s)return;let n=prompt('入れ替えるコマ番号 (1〜'+state.slots.length+')',String(Math.min(state.slots.length,selectedSlot+2)));if(n===null)return;let i=Number(n)-1;if(Number.isInteger(i)&&i>=0&&i<state.slots.length&&!solidSlot(s)&&!solidSlot(state.slots[i]))mutate(()=>{[s.photo,state.slots[i].photo]=[state.slots[i].photo,s.photo]})}else if(id==='slotUp'||id==='slotDown')moveLayer('slots.'+selectedSlot,id==='slotUp'?1:-1);else if(id==='slotDelete'){if(state.slots.length<=1){toast('コマは1つ以上必要です');return}mutate(()=>{state.photoPool=editorPhotoPool();state.slots.splice(selectedSlot,1);rememberEditorPhotos()})}else if(id==='signBuiltin'){if(loading||editorMode!=='sign')return;ensureBuiltinSign();mutate(()=>state.signature={...signatureDefaults(),...state.signature,photo:BUILTIN_SIGN,color:'auto',visible:true})}else if(id==='signImport'){if(!loading&&editorMode==='sign')$('signFile').click()}else if(id==='textWhite'||id==='textBlack'){if(editorMode==='text'&&state.texts[selectedText])mutate(()=>state.texts[selectedText].color=id==='textWhite'?'#ffffff':'#000000')}else if(id==='signRemove')mutate(()=>state.signature=null)}
 async function loadFile(f){let url=URL.createObjectURL(f),img=new Image();img.src=url;try{await img.decode();let id=uid(),working=workingImage(img);imageStore.set(id,{...working,url,name:f.name,file:f});if(working.reduced)img.removeAttribute('src');return id}catch(e){img.removeAttribute('src');URL.revokeObjectURL(url);throw e}}
 async function handleFiles(files,target){
   if(loading||!files.length)return;
   const replaceSlot=target==='replace'?state.slots[selectedSlot]?.id:null;
-  const replaceSession=target==='replace'||target==='sign'?editorSession:null;
-  if(target==='replace'&&(!replaceSlot||!$('editor').open))return;if(target==='sign'&&(!$('editor').open||editorMode!=='sign'))return;
+  const replaceSession=['replace','sign','slotAdd'].includes(target)?editorSession:null;
+  if(target==='replace'&&(!replaceSlot||!$('editor').open))return;if(target==='sign'&&(!$('editor').open||editorMode!=='sign'))return;if(target==='slotAdd'&&(!$('editor').open||editorMode!=='photo'))return;
   loading=true;let ids=[];
   try{
     for(const f of files){try{ids.push(await loadFile(f))}catch(e){toast('一部の画像を読み込めませんでした')}}
     // A picker result belongs to the original slot and editor session.
-    if((target==='replace'||target==='sign')&&(replaceSession!==editorSession||!$('editor').open||(target==='replace'&&!state.slots.some(s=>s.id===replaceSlot)))){
+    if(['replace','sign','slotAdd'].includes(target)&&(replaceSession!==editorSession||!$('editor').open||(target==='replace'&&!state.slots.some(s=>s.id===replaceSlot)))){
       for(const id of ids){const img=imageStore.get(id);if(img?.url)URL.revokeObjectURL(img.url);imageStore.delete(id)}
       return;
     }
     if(ids.length)mutate(()=>{
       if(target==='photos'){adoptEditorPhotos(ids)}
+      else if(target==='slotAdd'){state.photoPool=uniquePhotos([...editorPhotoPool(),...ids]);insertEditorSlots(ids)}
       else if(target==='replace'){
         state.photoPool=uniquePhotos([...editorPhotoPool(),ids[0]]);
         state.slots.find(s=>s.id===replaceSlot).photo=ids[0];rememberEditorPhotos();
@@ -505,7 +520,7 @@ async function handleFiles(files,target){
       }else if(target==='sign'){state.signature={...signatureDefaults(ids[0]),...state.signature,photo:ids[0],color:'original',visible:true};editorTool='source';}
     });
   }finally{loading=false}
-  if(ids.length)toast(ids.length+'枚読み込みました')
+  if(ids.length){if(target==='slotAdd')$('editorSlots').scrollLeft=$('editorSlots').scrollWidth||0;toast(ids.length+'枚読み込みました')}
 }
 function removePhoto(id){
   if(loading||!editorPhotoPool().includes(id))return false;
@@ -516,11 +531,35 @@ function removePhoto(id){
     changeGallerySelection(active.filter(p=>p!==id),pool,order);if(chosenPhoto===id)chosenPhoto=null;
   });return true;
 }
-function addSlot(){if(loading||!$('editor').open||editorMode!=='photo')return false;editorTool='frame';mutate(()=>{state.slots.push({id:uid(),x:25,y:25,w:50,h:50,initialRect:{x:25,y:25,w:50,h:50},photo:editorPhotoPool().find(p=>!state.slots.some(s=>s.photo===p))||placedPhotos()[0]||null,shape:'rect',frame:'none',frameWidth:SLOT_FRAME_DEFAULT,free:true,rotation:0,...cropDefaults()});selectedSlot=state.slots.length-1;rememberEditorPhotos()});return true}
+function insertEditorSlots(ids){
+  const c=$('editCanvas'),aspect=ratio(),m=(Number(state.outer)||0)/100*Math.min(aspect,1),aw=Math.max(.01,aspect-2*m),ah=Math.max(.01,1-2*m);
+  for(const photo of ids){
+    const im=imageStore.get(photo),solid=!photo,ar=solid?1:(im?.sourceWidth||im?.img?.width||1)/(im?.sourceHeight||im?.img?.height||1);
+    const width=Math.min(aw*.5,ah*.5*ar),height=width/ar;
+    const w=width/aw*100,h=height/ah*100,x=(100-w)/2,y=(100-h)/2,rect={x,y,w,h};
+    state.slots.push({id:uid(),...rect,initialRect:{...rect},photo:photo||null,...(solid?{solidColor:'#ffffff'}:{}),shape:'rect',frame:'none',frameWidth:SLOT_FRAME_DEFAULT,free:true,overlaySlot:true,rotation:0,stackOrder:nextSlotStack(),...cropDefaults()});
+  }
+  selectedSlot=state.slots.length-1;editorDirectMode='frame';editorTool='';rememberEditorPhotos();
+}
+function addSlot(photo=undefined){
+  if(loading||!$('editor').open||editorMode!=='photo')return false;
+  if(photo===undefined)photo=editorPhotoPool().find(p=>!state.slots.some(s=>s.photo===p))||placedPhotos()[0]||null;
+  if(photo&&!editorPhotoPool().includes(photo))return false;
+  closeSlotAdd();mutate(()=>insertEditorSlots([photo]));$('editorSlots').scrollLeft=$('editorSlots').scrollWidth||0;return true;
+}
+function openSlotAdd(){
+  if(loading||editorMode!=='photo'||!$('editor').open)return;
+  resetEditGesture();cancelSlotDrag();
+  const pool=editorPhotoPool();
+  $('slotAddGallery').innerHTML=pool.map((id,i)=>'<button type="button" data-slot-photo="'+esc(id)+'" aria-label="読み込み済みの写真 '+(i+1)+' を追加"><img src="'+esc(imageThumb(id))+'" alt="写真 '+(i+1)+'" draggable="false"></button>').join('');
+  $('slotAddPanel').hidden=false;
+}
+function closeSlotAdd(){$('slotAddPanel').hidden=true}
+
 function flip(axis){mutate(()=>state.slots.forEach((s,i)=>{if(!s.initialRect)s.initialRect={x:sliderDefault('slots.'+i+'.x',0),y:sliderDefault('slots.'+i+'.y',0),w:sliderDefault('slots.'+i+'.w',50),h:sliderDefault('slots.'+i+'.h',50)};if(axis==='x'){s.x=100-s.x-s.w;s.initialRect.x=100-s.initialRect.x-s.initialRect.w}else{s.y=100-s.y-s.h;s.initialRect.y=100-s.initialRect.y-s.initialRect.h}}))}
 function openEditor(mode){
   if(loading||$('editor').open)return;
-  mainPreviewCancel();editorSession++;editorMode=mode;editorTool=mode==='photo'?'position':mode==='sign'?'source':'';checkpoint();editorStart=JSON.stringify(state);editorPriorHistory={history:history.slice(),index:historyIndex};history=[editorStart];historyIndex=editorHistoryStart=0;
+  mainPreviewCancel();cancelSlotDrag();closeSlotAdd();editorSession++;editorMode=mode;editorTool=mode==='sign'?'source':'';checkpoint();editorStart=JSON.stringify(state);editorPriorHistory={history:history.slice(),index:historyIndex};history=[editorStart];historyIndex=editorHistoryStart=0;
   editZoom=100;editPan=[0,0];editorDirectMode='position';resetEditGesture();$('editorZoom').value='100';$('editor').dataset.mode=mode;
   $('editorTitle').textContent=mode==='text'?'写真内テキスト':mode==='sign'?'サイン':'写真・コマ編集';
   if(mode==='sign'){if(!state.signature){state.signature=signatureDefaults();checkpoint()}else state.signature={...signatureDefaults(state.signature.photo),position:'free',...state.signature};if(state.signature.photo===BUILTIN_SIGN)ensureBuiltinSign()}
@@ -530,20 +569,24 @@ function editorObject(){return editorMode==='text'?state.texts[selectedText]:edi
 const toolArrow='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16 M9 7l-5 5 5 5 M15 7l5 5-5 5"/></svg>';
 const alignIcon=a=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 5h18 M'+(a==='left'?3:a==='right'?9:6)+' 12h12 M'+(a==='left'?3:a==='right'?6:4.5)+' 19h15"/></svg>';
 function renderEditorSlots(){
+  cancelSlotDrag();
   let isText=editorMode==='text',arr=isText?state.texts:state.slots,index=isText?selectedText:selectedSlot;
-  $('editorSlots').innerHTML=editorMode==='sign'?'':arr.map((t,i)=>'<button data-editor-index="'+i+'" aria-pressed="'+(i===index)+'">'+(isText?esc(Array.from(t.text.trim()||'入力中').slice(0,7).join('')):'コマ '+(i+1))+'</button>').join('');
+  const el=$('editorSlots'),scroll=el.scrollLeft||0,order=isText?arr.map((_,i)=>i):slotStack();
+  el.innerHTML=editorMode==='sign'?'':order.map(i=>{const t=arr[i];return '<button type="button" data-editor-index="'+i+'" aria-pressed="'+(i===index)+'"'+(!isText?' title="長押しして重なり順を変更" aria-label="コマ '+(i+1)+(solidSlot(t)?'（図形）':'')+'、長押しで重なり順を変更"':'')+'>'+(isText?esc(Array.from(t.text.trim()||'入力中').slice(0,7).join('')):(solidSlot(t)?'<i class="solid-chip" style="background:'+t.solidColor+'"></i>':'')+'コマ '+(i+1))+'</button>'}).join('');
+  el.scrollLeft=scroll;
 }
 function renderEditor(){
   const isText=editorMode==='text',isSign=editorMode==='sign',obj=editorObject();
+  if(editorMode==='photo'&&solidSlot(obj)&&editorTool==='position')editorTool='';
   renderEditorSlots();
   $('editorTitle').hidden=editorMode==='photo';$('editorDirectModes').hidden=editorMode!=='photo';
   $('editorDirectModes').innerHTML=editorMode==='photo'?[['position','位置'],['frame','コマ'],['swap','入替']].map(([id,label])=>'<button type="button" data-editor-direct="'+id+'" aria-pressed="'+(editorDirectMode===id)+'"><i aria-hidden="true"></i>'+label+'</button>').join(''):'';
   const tools=isText?[['input','✎','入力'],['font','Aa','書体'],['color','◐','色'],['size',toolArrow,'サイズ'],['position','✥','位置'],['weight','B','太さ'],['spacing',toolArrow,'字間'],['leading',toolArrow.replace('<path','<path transform="rotate(90 12 12)"'),'行間'],['shadow','◩','影'],['visibility',obj?.visible?'◉':'◉̸',obj?.visible?'表示':'非表示'],['align',alignIcon(obj?.align),({center:'中央',left:'左',right:'右'}[obj?.align]||'中央')]]:
     isSign?[['source','▧','サイン'],['color','◐','色'],['size',toolArrow,'サイズ'],['position','✥','位置'],['rotate','↻','回転'],['opacity','◐','透明度'],['visibility',obj?.visible?'◉':'◉̸',obj?.visible?'表示':'非表示']]:
     [['position','✥','位置'],['frame','▣','コマ'],['shape','◯','形状'],['opacity','◐','透明度']];
-  $('editorTools').innerHTML=tools.map(([id,ico,n])=>'<button type="button" data-editor-tool="'+id+'" aria-pressed="'+(id===editorTool||(id==='visibility'&&!!obj&&!obj.visible))+'" '+(!obj&&id!=='input'&&id!=='source'?'disabled':'')+'><b>'+ico+'</b><span>'+n+'</span></button>').join('');
-  $('toggleVisible').hidden=isText||isSign;$('alignCenter').hidden=isText||isSign;$('editorAddText').hidden=!isText;$('editorDuplicate').hidden=!isText;
-  $('toggleVisible').textContent=obj?.visible?'表示':'非表示';$('toggleVisible').setAttribute('aria-pressed',!!obj?.visible);$('editorDelete').disabled=!obj;$('toggleVisible').disabled=!obj;$('alignCenter').disabled=!obj;$('editorDuplicate').disabled=!obj||!obj.text?.trim();renderEditorControls();updateHistory();
+  $('editorTools').innerHTML=tools.map(([id,ico,n])=>'<button type="button" data-editor-tool="'+id+'" aria-pressed="'+(id===editorTool||(id==='visibility'&&!!obj&&!obj.visible))+'" '+((!obj&&id!=='input'&&id!=='source'||editorMode==='photo'&&solidSlot(obj)&&id==='position')?'disabled':'')+'><b>'+ico+'</b><span>'+n+'</span></button>').join('');
+  $('toggleVisible').hidden=isText||isSign;$('alignCenter').hidden=isText||isSign;$('editorAddText').hidden=!isText;$('editorAddSlot').hidden=isText||isSign;$('editorDuplicate').hidden=!isText;
+  $('toggleVisible').textContent=obj?.visible?'表示':'非表示';$('toggleVisible').setAttribute('aria-pressed',!!obj?.visible);$('editorDelete').disabled=!obj;$('toggleVisible').disabled=!obj;$('alignCenter').disabled=!obj||solidSlot(obj);$('editorDuplicate').disabled=!obj||!obj.text?.trim();renderEditorControls();updateHistory();
 }
 function renderEditorControls(){
   const obj=editorObject(),p=editorMode==='text'?'texts.'+selectedText+'.':editorMode==='sign'?'signature.':'slots.'+selectedSlot+'.';let html='';
@@ -568,8 +611,8 @@ function renderEditorControls(){
       case'rotate':html=slider(p+'rotation','回転角度',-180,180,1,'°',0);break;
       case'opacity':html=slider(p+'opacity','透明度',0,100,1,'%',100);break;
     }
-  }else if(editorMode==='photo'&&obj){switch(editorTool){case'position':html=slider(p+'px','写真の左右位置',-100,100,1,'%',0)+slider(p+'py','写真の上下位置',-100,100,1,'%',0)+slider(p+'angle','写真の回転',-180,180,1,'°',0)+slider(p+'zoom','写真の拡大',1,5,.01,'倍',1)+'<div class="row">'+check(p+'flipX','左右反転')+check(p+'flipY','上下反転')+'</div>';break;case'frame':html=slider(p+'x','コマの左右位置',-100,100,.1,'%',0)+slider(p+'y','コマの上下位置',-100,100,.1,'%',0)+slider(p+'w','コマの幅',2,150,.1,'%',50)+slider(p+'h','コマの高さ',2,150,.1,'%',50)+slider(p+'rotation','コマの回転',-180,180,1,'°',0)+'<div class="row">'+action('slotUp','前面')+action('slotDown','背面')+'</div>';break;case'shape':html=selectControl(p+'shape','切り抜き形状',[['rect','長方形'],['round','角丸'],['circle','円形（真円）'],['ellipse','楕円']])+selectControl(p+'frame','フレーム色',[['none','なし'],['paper','白'],['black','黒']])+(slotFrameColor(obj)?slider(p+'frameWidth','フレームの太さ',SLOT_FRAME_MIN,SLOT_FRAME_MAX,.1,'%',SLOT_FRAME_DEFAULT):'');break;case'opacity':html=slider(p+'opacity','透明度',0,100,1,'%',100);break}}
-  $('editorControls').dataset.tool=editorTool;$('editorControls').innerHTML=html;
+  }else if(editorMode==='photo'&&obj){switch(editorTool){case'position':if(solidSlot(obj))break;html=slider(p+'px','写真の左右位置',-100,100,1,'%',0)+slider(p+'py','写真の上下位置',-100,100,1,'%',0)+slider(p+'angle','写真の回転',-180,180,1,'°',0)+slider(p+'zoom','写真の拡大',1,5,.01,'倍',1)+'<div class="row">'+check(p+'flipX','左右反転')+check(p+'flipY','上下反転')+'</div>';break;case'frame':html=slider(p+'x','コマの左右位置',-100,100,.1,'%',0)+slider(p+'y','コマの上下位置',-100,100,.1,'%',0)+slider(p+'w','コマの幅',2,150,.1,'%',50)+slider(p+'h','コマの高さ',2,150,.1,'%',50)+slider(p+'rotation','コマの回転',-180,180,1,'°',0);break;case'shape':html=(solidSlot(obj)?color(p+'solidColor','塗りつぶし色'):'')+selectControl(p+'shape','切り抜き形状',[['rect','長方形'],['round','角丸'],['circle','円形（真円）'],['ellipse','楕円']])+selectControl(p+'frame','フレーム色',[['none','なし'],['paper','白'],['black','黒']])+(slotFrameColor(obj)?slider(p+'frameWidth','フレームの太さ',SLOT_FRAME_MIN,SLOT_FRAME_MAX,.1,'%',SLOT_FRAME_DEFAULT):'');break;case'opacity':html=slider(p+'opacity','透明度',0,100,1,'%',100);break}}
+  $('editorControls').dataset.tool=editorTool;$('editorControls').innerHTML=html;$('editor').classList.toggle?.('controls-closed',!html);
 }
 function textInput(){
   if(editorMode!=='text'||!$('editor').open)return;
@@ -585,13 +628,13 @@ function addText(duplicate=false){
   if(!duplicate)textInput();
 }
 function closeEditor(cancel){
-  resetEditGesture();editorSession++;
+  resetEditGesture();cancelSlotDrag();closeSlotAdd();editorSession++;
   if(cancel&&editorStart)state=JSON.parse(editorStart);
   else if(editorMode==='text')state.texts=cleanTexts(state.texts);
   if(editorPriorHistory){history=editorPriorHistory.history;historyIndex=editorPriorHistory.index;editorPriorHistory=null}
   editorStart=null;$('editor').close();if(!cancel)checkpoint();refresh();updateEditorViewport();
 }
-function hitSlot(nx,ny,canvas=$('preview')){let w=canvas.width,h=canvas.height;for(let i=state.slots.length-1;i>=0;i--){let s=state.slots[i];if(!s.visible)continue;let r=slotRect(s,w,h),a=-s.rotation*Math.PI/180,dx=nx*w-(r.x+r.w/2),dy=ny*h-(r.y+r.h/2),x=dx*Math.cos(a)-dy*Math.sin(a),y=dx*Math.sin(a)+dy*Math.cos(a);if(pointInShape(x,y,r.w,r.h,s.shape))return i}return -1}
+function hitSlot(nx,ny,canvas=$('preview')){let w=canvas.width,h=canvas.height;for(const i of slotStack().reverse()){let s=state.slots[i];if(!s.visible)continue;let r=slotRect(s,w,h),a=-s.rotation*Math.PI/180,dx=nx*w-(r.x+r.w/2),dy=ny*h-(r.y+r.h/2),x=dx*Math.cos(a)-dy*Math.sin(a),y=dx*Math.sin(a)+dy*Math.cos(a);if(pointInShape(x,y,r.w,r.h,s.shape))return i}return -1}
 function hitText(nx,ny,c=$('editCanvas')){
   const ctx=c.getContext('2d'),b=c.getBoundingClientRect(),pad=8*c.width/Math.max(1,b.width);
   for(let i=state.texts.length-1;i>=0;i--){let t=state.texts[i];if(!t.visible||!t.text.trim())continue;let m=textMetrics(ctx,t,c.width,c.height),a=-t.rotation*Math.PI/180,dx=(nx-t.x/100)*c.width,dy=(ny-t.y/100)*c.height,x=dx*Math.cos(a)-dy*Math.sin(a),y=dx*Math.sin(a)+dy*Math.cos(a);if(Math.abs(x)<=m.width/2+pad&&Math.abs(y)<=m.height/2+pad)return i}return -1;
@@ -762,6 +805,7 @@ function editDown(id,x,y){
     pts.set(id,[x,y]);
     let mode=hit?'object':'view';
     if(hit&&editorMode==='photo'&&editorDirectMode==='frame')mode='frame';
+    if(hit&&editorMode==='photo'&&editorDirectMode==='position'&&solidSlot(state.slots[selectedSlot]))mode='view';
     if(hit&&editorMode==='photo'&&editorDirectMode==='swap')mode=state.slots[selectedSlot]?.photo?'swap-pending':'view';
     beginEditGesture(mode,handle);
   }else{
@@ -833,7 +877,77 @@ function editEnd(id,x,y,commit=true){
 function setEditorDirectMode(mode){
   if(editorMode!=='photo'||!$('editor').open||!['position','frame','swap'].includes(mode))return false;
   if(gesture?.changed)checkpoint();resetEditGesture();editorDirectMode=mode;
-  if(mode!=='swap')editorTool=mode;renderEditor();drawAll();return true;
+  renderEditor();drawAll();return true;
+}
+// A tap still selects a chip. Touch dragging starts only after a hold so
+// ordinary horizontal swipes remain native scrolling. Mouse can drag directly.
+let slotDrag=null,suppressSlotClickUntil=0;
+const slotRow=$('editorSlots'),SLOT_HOLD_MS=350;
+function cancelSlotDrag(){
+  const g=slotDrag;if(!g)return;
+  slotDrag=null;clearTimeout(g.timer);clearTimeout(g.scrollTimer);
+  g.ghost?.remove();g.button.classList.remove('stack-source');g.mark?.classList.remove('stack-target');
+}
+function slotDragTarget(g,x,y){
+  const rect=slotRow.getBoundingClientRect();
+  if(y<rect.top-30||y>rect.bottom+30||x<rect.left-32||x>rect.right+32){g.mark?.classList.remove('stack-target');g.mark=null;return -1;}
+  const buttons=Array.from(slotRow.querySelectorAll('[data-editor-index]'));
+  if(!buttons.length)return -1;
+  const order=slotStack();let best=null,dist=Infinity;
+  for(const b of buttons){const r=b.getBoundingClientRect();if(r.right<rect.left||r.left>rect.right)continue;const d=Math.abs(x-(r.left+r.right)/2);if(d<dist){dist=d;best=b}}
+  const i=best?Number(best.dataset.editorIndex):-1;
+  if(g.mark!==best){g.mark?.classList.remove('stack-target');g.mark=best;best?.classList.add('stack-target')}
+  return order.includes(i)?i:-1;
+}
+function moveSlotDrag(g,x,y){
+  g.x=x;g.y=y;
+  if(g.ghost){g.ghost.style.left=x+'px';g.ghost.style.top=y+'px'}
+  g.target=slotDragTarget(g,x,y);
+}
+function scrollSlotDrag(g){
+  if(slotDrag!==g||!g.active)return;
+  const r=slotRow.getBoundingClientRect(),delta=g.x<r.left+27?-8:g.x>r.right-27?8:0;
+  if(delta&&g.y>=r.top-30&&g.y<=r.bottom+30){slotRow.scrollLeft+=delta;moveSlotDrag(g,g.x,g.y)}
+  g.scrollTimer=setTimeout(()=>scrollSlotDrag(g),45);
+}
+function activateSlotDrag(g){
+  if(slotDrag!==g||!$('editor').open||editorMode!=='photo')return false;
+  clearTimeout(g.timer);g.active=true;g.button.classList.add('stack-source');
+  const ghost=document.createElement('div');ghost.className='slot-drag-ghost';ghost.textContent=g.button.textContent;ghost.setAttribute('aria-hidden','true');
+  $('editor').appendChild(ghost);g.ghost=ghost;moveSlotDrag(g,g.x,g.y);scrollSlotDrag(g);return true;
+}
+function slotDragDown(id,x,y,button,isTouch=false){
+  if(slotDrag||editorMode!=='photo'||loading||!$('editor').open||!button||state.slots.length<2)return false;
+  const from=Number(button.dataset.editorIndex);if(!state.slots[from])return false;suppressSlotClickUntil=0;
+  const g=slotDrag={id,from,button,isTouch,startX:x,startY:y,x,y,target:from,active:false};
+  g.timer=setTimeout(()=>activateSlotDrag(g),SLOT_HOLD_MS);return true;
+}
+function slotDragMove(id,x,y){
+  const g=slotDrag;if(!g||g.id!==id)return false;
+  if(!g.active&&Math.hypot(x-g.startX,y-g.startY)>9){
+    if(g.isTouch){cancelSlotDrag();return false}
+    activateSlotDrag(g);
+  }
+  g.x=x;g.y=y;if(!g.active)return false;moveSlotDrag(g,x,y);return true;
+}
+function slotDragEnd(id,x,y,commit=true){
+  const g=slotDrag;if(!g||g.id!==id)return false;
+  if(g.active)moveSlotDrag(g,x,y);
+  const active=g.active,from=g.from,target=g.target;cancelSlotDrag();
+  if(active){suppressSlotClickUntil=Date.now()+500;if(commit&&target>=0)reorderSlotStack(from,target)}
+  return active;
+}
+slotRow.addEventListener('click',e=>{if(suppressSlotClickUntil>Date.now()){suppressSlotClickUntil=0;e.preventDefault();e.stopImmediatePropagation()}},true);
+slotRow.addEventListener('contextmenu',e=>{if(editorMode==='photo')e.preventDefault()});
+const slotTouch='ontouchstart' in window;
+slotRow.addEventListener('pointerdown',e=>{if(e.button>0||slotTouch&&e.pointerType==='touch')return;const b=e.target.closest('[data-editor-index]');if(slotDragDown(e.pointerId,e.clientX,e.clientY,b,e.pointerType==='touch'))b.setPointerCapture?.(e.pointerId)});
+slotRow.addEventListener('pointermove',e=>{if(slotDragMove(e.pointerId,e.clientX,e.clientY)&&e.cancelable)e.preventDefault()});
+slotRow.addEventListener('pointerup',e=>{if(slotDragEnd(e.pointerId,e.clientX,e.clientY)&&e.cancelable)e.preventDefault()});
+slotRow.addEventListener('pointercancel',e=>slotDragEnd(e.pointerId,e.clientX,e.clientY,false));
+if(slotTouch){
+  slotRow.addEventListener('touchstart',e=>{if(e.touches.length!==1){cancelSlotDrag();return}const t=e.changedTouches[0];slotDragDown('touch-'+t.identifier,t.clientX,t.clientY,e.target.closest('[data-editor-index]'),true)},{passive:true});
+  slotRow.addEventListener('touchmove',e=>{for(const t of e.changedTouches)if(slotDragMove('touch-'+t.identifier,t.clientX,t.clientY)&&e.cancelable)e.preventDefault()},{passive:false});
+  for(const [name,commit] of [['touchend',true],['touchcancel',false]])slotRow.addEventListener(name,e=>{for(const t of e.changedTouches)if(slotDragEnd('touch-'+t.identifier,t.clientX,t.clientY,commit)&&e.cancelable)e.preventDefault()},{passive:false});
 }
 const editorStage=$('editStage'),editorNativeTouch='ontouchstart' in window;
 const editorPointer=e=>!(editorNativeTouch&&e.pointerType==='touch');
@@ -907,13 +1021,14 @@ function mainPreviewTap(x,y){
   // Empty or hidden slots must still be editable after removing the settings entry.
   if(i<0){openEditor('photo');return true}
   selectedSlot=i;
+  if(chosenPhoto&&solidSlot(state.slots[i])){toast('図形には写真を配置できません');return true}
   if(chosenPhoto){mutate(()=>{const from=state.slots.findIndex(s=>s.photo===chosenPhoto);if(from>=0&&from!==i)[state.slots[from].photo,state.slots[i].photo]=[state.slots[i].photo,state.slots[from].photo];else state.slots[i].photo=chosenPhoto;chosenPhoto=null;rememberEditorPhotos()});toast('写真を配置しました')}
   else openEditor('photo')
   return true;
 }
 function mainPreviewSwap(from,to){
   const a=state.slots[from],b=state.slots[to];
-  if(loading||!a?.photo||!a.visible||!b?.visible||from===to||a.photo===b.photo)return false;
+  if(loading||!a?.photo||!a.visible||!b?.visible||solidSlot(b)||from===to||a.photo===b.photo)return false;
   // Template geometry, per-slot edit settings, background and the imported
   // photo list are unchanged, just as with the existing swap command.
   checkpoint();
@@ -1136,7 +1251,7 @@ function loadPreset(i){
   mutate(()=>{let photos=placedPhotos(),pool=editorPhotoPool(),order=photoOrderFor(photos,pool),prepared=state.preparedLayout,sign=state.signature,bg=state.background.image;
     const defaults=base(),data=clone(p.data);
     state={...defaults,...data,photos,photoPool:pool,photoOrder:order,preparedLayout:prepared,bgRestore:null,signature:signaturePreset(data.signature)||sign,background:{...defaults.background,...data.background,image:null}};
-    normalizeOutputSettings(state);state.texts=cleanTexts(state.texts);if(state.signature?.photo===BUILTIN_SIGN)ensureBuiltinSign();state.slots.forEach((s,j)=>{normalizeSlotFrame(s,state.border);s.photo=photos[j]||null});if(state.background.mode==='photo')state.background.image=bg||photos[0]||null;rememberEditorPhotos();selectedSlot=0
+    normalizeOutputSettings(state);state.texts=cleanTexts(state.texts);if(state.signature?.photo===BUILTIN_SIGN)ensureBuiltinSign();let j=0;state.slots.forEach(s=>{normalizeSlotFrame(s,state.border);s.photo=solidSlot(s)?null:photos[j++]||null});if(state.background.mode==='photo')state.background.image=bg||photos[0]||null;rememberEditorPhotos();selectedSlot=0
   });toast('プリセットを適用しました');return true;
 }
 function saveCurrentPreset(){
@@ -1341,7 +1456,7 @@ async function captureExifFromFile(file){
 }
 async function layoutCaptureExif(project){
   if(project.keepExif===false)return null;
-  const first=project.slots[0];if(!first?.photo||first.visible===false)return null;
+  const first=project.slots.find(s=>!solidSlot(s));if(!first?.photo||first.visible===false)return null;
   const item=imageStore.get(first.photo);if(!item?.file)return null;
   // Lazy and cached per original file, not part of undo history or presets.
   if(!item.captureExifTask)item.captureExifTask=captureExifFromFile(item.file);
@@ -1450,7 +1565,7 @@ async function exportImage(){
   finally{loading=false;$('export').disabled=false;$('export').textContent='画像の保存'}
 }
 document.addEventListener('input',e=>{let x=e.target,p=x.dataset.path;if(x.dataset.editorText){let t=state.texts.find(t=>t.id===x.dataset.editorText);if(t){t.text=x.value;t.visible=true;renderEditorSlots();$('editorDuplicate').disabled=!t.text.trim();requestDraw()}return}if(!p)return;if(x.type==='range'||x.type==='color'){setPath(p,x.type==='range'?Number(x.value):x.value);let out=x.closest('.control')?.querySelector('output');if(out)out.textContent=Number(Number(x.value).toFixed(2))+(x.dataset.unit||'');requestDraw()}});
-document.addEventListener('change',e=>{let x=e.target,p=x.dataset.path;if(x.dataset.editorText){checkpoint();return}if(p){let val=x.type==='checkbox'?x.checked:x.type==='range'?Number(x.value):x.value;if(p.endsWith('.vertical'))val=val==='true'||val===true;if(p==='signature.position'&&val==='free'){const c=$('editCanvas'),r=signatureRect(state.signature,signatureImage(),c.width,c.height);if(r){state.signature.x=r.x/c.width*100;state.signature.y=r.y/c.height*100}}if(p.endsWith('.photo')||p==='background.image')val=val||null;if(p.endsWith('.photo')||p==='background.image'||p==='background.mode'){state.photoPool=editorPhotoPool();state.bgRestore=null}setPath(p,val);if(p.endsWith('.photo')||p==='background.image'||p==='background.mode')rememberEditorPhotos();checkpoint();if(x.type==='range'||x.type==='color'){drawAll()}else refresh();if(p.endsWith('.font')){const t=state.texts[Number(p.split('.')[1])];if(!MASA_FONT_KEYS.has(t.font))document.fonts.load(fontCSS(t,20),t.text+' A1').then(drawAll).catch(()=>{})}}});
+document.addEventListener('change',e=>{let x=e.target,p=x.dataset.path;if(x.dataset.editorText){checkpoint();return}if(p){let val=x.type==='checkbox'?x.checked:x.type==='range'?Number(x.value):x.value;if(p.endsWith('.vertical'))val=val==='true'||val===true;if(p==='signature.position'&&val==='free'){const c=$('editCanvas'),r=signatureRect(state.signature,signatureImage(),c.width,c.height);if(r){state.signature.x=r.x/c.width*100;state.signature.y=r.y/c.height*100}}if(p.endsWith('.photo')||p==='background.image')val=val||null;if(p.endsWith('.photo')||p==='background.image'||p==='background.mode'){state.photoPool=editorPhotoPool();state.bgRestore=null}setPath(p,val);if(p.endsWith('.photo')||p==='background.image'||p==='background.mode')rememberEditorPhotos();checkpoint();if(x.type==='range'||x.type==='color'){if(p.endsWith('.solidColor')&&$('editor').open)renderEditorSlots();drawAll()}else refresh();if(p.endsWith('.font')){const t=state.texts[Number(p.split('.')[1])];if(!MASA_FONT_KEYS.has(t.font))document.fonts.load(fontCSS(t,20),t.text+' A1').then(drawAll).catch(()=>{})}}});
 // Double taps on every range input, including both independent preview zoom controls.
 // Detect short taps instead of relying on iOS to emit a synthetic dblclick.
 let lastRangeTap=null,rangePress=null,recentRangeReset=null;
@@ -1491,18 +1606,21 @@ if(touchRanges){
 }
 // Fallback for desktop double-click and browsers that omit pointer events.
 document.addEventListener('dblclick',e=>{const key=rangeKey(e.target);if(!key)return;e.preventDefault();if(recentRangeReset?.key===key&&Date.now()-recentRangeReset.time<500)return;resetRange(e.target)},true);
-document.addEventListener('click',e=>{let b=e.target.closest('button,output');if(!b)return;let d=b.dataset;if(d.cat){category=d.cat;expanded=false;renderTemplates()}if(d.template){mutate(()=>chooseEditorTemplate(d.template))}if(d.action==='registerEditorFont'){fontRegistrationKey=state.texts[selectedText]?.font;$('editorFontFile').click()}else if(d.action)doAction(d.action);if(d.reset)mutate(()=>setPath(d.reset,sliderDefault(d.reset,Number(d.default))));if(d.layer)mutate(()=>setPath(d.layer+'.visible',!at(d.layer+'.visible')));if(d.moveLayer)moveLayer(d.moveLayer,+d.dir);if(d.editorIndex!==undefined){checkpoint();if(editorMode==='text'){selectedText=+d.editorIndex;editorTool=''}else selectedSlot=+d.editorIndex;renderEditor();drawAll()}if(d.editorDirect)setEditorDirectMode(d.editorDirect);if(d.editorAdd)addText(false);if(d.editorTool){checkpoint();if(d.editorTool==='visibility'){const o=editorObject();if(o)mutate(()=>o.visible=!o.visible)}else if(d.editorTool==='align'){const o=editorObject();if(o)mutate(()=>o.align=({center:'left',left:'right',right:'center'}[o.align]||'center'))}else if(d.editorTool==='input')textInput();else{editorTool=editorTool===d.editorTool&&editorMode!=='photo'?'':d.editorTool;renderEditor();drawAll()}}if(d.signColor&&state.signature&&editorMode==='sign')mutate(()=>{state.signature.color=d.signColor;state.signature.visible=true});if(d.presetMove!==undefined)movePreset(+d.presetMove,+d.presetDir);});
-[['file','photos'],['replaceFile','replace'],['bgFile','bg'],['signFile','sign']].forEach(([id,mode])=>$(id).onchange=e=>{let files=[...e.target.files];e.target.value='';handleFiles(files,mode)});
+document.addEventListener('click',e=>{let b=e.target.closest('button,output');if(!b)return;let d=b.dataset;if(d.cat){category=d.cat;expanded=false;renderTemplates()}if(d.template){mutate(()=>chooseEditorTemplate(d.template))}if(d.action==='registerEditorFont'){fontRegistrationKey=state.texts[selectedText]?.font;$('editorFontFile').click()}else if(d.action)doAction(d.action);if(d.reset)mutate(()=>setPath(d.reset,sliderDefault(d.reset,Number(d.default))));if(d.layer)mutate(()=>setPath(d.layer+'.visible',!at(d.layer+'.visible')));if(d.moveLayer)moveLayer(d.moveLayer,+d.dir);if(d.editorIndex!==undefined){checkpoint();if(editorMode==='text'){selectedText=+d.editorIndex;editorTool=''}else selectedSlot=+d.editorIndex;renderEditor();drawAll()}if(d.editorDirect)setEditorDirectMode(d.editorDirect);if(d.editorAdd)addText(false);if(d.editorTool){checkpoint();if(d.editorTool==='visibility'){const o=editorObject();if(o)mutate(()=>o.visible=!o.visible)}else if(d.editorTool==='align'){const o=editorObject();if(o)mutate(()=>o.align=({center:'left',left:'right',right:'center'}[o.align]||'center'))}else if(d.editorTool==='input')textInput();else{editorTool=editorTool===d.editorTool?'':d.editorTool;renderEditor();drawAll()}}if(d.signColor&&state.signature&&editorMode==='sign')mutate(()=>{state.signature.color=d.signColor;state.signature.visible=true});if(d.presetMove!==undefined)movePreset(+d.presetMove,+d.presetDir);});
+[['file','photos'],['replaceFile','replace'],['addSlotFile','slotAdd'],['bgFile','bg'],['signFile','sign']].forEach(([id,mode])=>$(id).onchange=e=>{let files=[...e.target.files];e.target.value='';handleFiles(files,mode)});
 $('ratio').onchange=e=>mutate(()=>state.ratio=e.target.value);['customW','customH'].forEach(id=>$(id).onchange=e=>mutate(()=>state[id]=clamp(+e.target.value||1,1,100)));$('countFilter').onchange=e=>{filter=e.target.value;expanded=false;renderTemplates()};$('flipH').onclick=()=>flip('x');$('flipV').onclick=()=>flip('y');$('format').onchange=e=>mutate(()=>state.format=e.target.value);$('resolution').onchange=e=>mutate(()=>state.resolution=e.target.value==='original'?'original':+e.target.value);$('pixelMode').onclick=()=>mutate(()=>state.outputMode='pixel');$('mbMode').onclick=()=>mutate(()=>state.outputMode='mb');$('mbLimit').onchange=e=>mutate(()=>state.mbLimit=e.target.value);$('keepExif').onchange=e=>mutate(()=>state.keepExif=e.target.checked);$('editorFontFile').onchange=e=>{const f=e.target.files[0],key=fontRegistrationKey;e.target.value='';fontRegistrationKey=null;registerLocalFont(key,f)};
 $('undo').onclick=()=>undo(-1);$('redo').onclick=()=>undo(1);$('editorUndo').onclick=()=>undo(-1);$('editorRedo').onclick=()=>undo(1);$('reset').onclick=()=>{if(confirm('編集内容を初期化しますか？（読み込んだ写真は残します）'))mutate(()=>{const active=placedPhotos(),pool=editorPhotoPool(),order=photoOrderFor(active,pool),prepared=state.preparedLayout;state=base();state.photoPool=pool;state.photoOrder=order;state.preparedLayout=prepared;applyGalleryLayout(active)})};$('zoom').oninput=e=>{mainPreviewCancel();setMainPreviewZoom(e.target.value)};$('zoomReset').onclick=()=>{mainPreviewCancel();setMainPreviewZoom(100)};$('full').onclick=mainFullOpen;
 $('fullDialog').addEventListener('keydown',e=>{
   if(['Escape','Enter',' '].includes(e.key)){e.preventDefault();e.stopPropagation();mainFullClose()}
 });
 $('textOpen').onclick=()=>openEditor('text');$('signAdd').onclick=()=>openEditor('sign');
-$('cancelEdit').onclick=()=>closeEditor(true);$('doneEdit').onclick=()=>closeEditor(false);$('editor').addEventListener('cancel',e=>{e.preventDefault();closeEditor(true)});
+$('cancelEdit').onclick=()=>closeEditor(true);$('doneEdit').onclick=()=>closeEditor(false);$('editor').addEventListener('cancel',e=>{e.preventDefault();if(!$('slotAddPanel').hidden)closeSlotAdd();else closeEditor(true)});
 $('editorZoom').oninput=e=>setEditorZoom(e.target.value);$('editorZoomReset').onclick=()=>setEditorZoom(100);
 $('toggleVisible').onclick=()=>mutate(()=>{let t=editorObject();if(t)t.visible=!t.visible});
 $('alignCenter').onclick=()=>mutate(()=>{if(editorMode==='photo'){let s=editorObject();if(s){s.px=0;s.py=0;s.angle=0;s.zoom=1}}});
+$('editorAddSlot').onclick=openSlotAdd;$('slotAddCancel').onclick=closeSlotAdd;
+$('slotAddSolid').onclick=()=>addSlot(null);$('slotAddImport').onclick=()=>{closeSlotAdd();$('addSlotFile').click()};
+$('slotAddGallery').addEventListener('click',e=>{const b=e.target.closest('[data-slot-photo]');if(b)addSlot(b.dataset.slotPhoto)});
 $('editorAddText').onclick=()=>addText(false);$('editorDuplicate').onclick=()=>addText(true);
 $('editorDelete').onclick=()=>{if(editorMode==='text'){editorTool='';mutate(()=>state.texts.splice(selectedText,1))}else if(editorMode==='sign'){editorTool='source';mutate(()=>state.signature=null)}else doAction('slotDelete')};
 $('editor').addEventListener('focusin',()=>updateEditorViewport());$('editor').addEventListener('focusout',()=>setTimeout(updateEditorViewport,0));window.visualViewport?.addEventListener('resize',updateEditorViewport);window.visualViewport?.addEventListener('scroll',updateEditorViewport);new ResizeObserver(()=>{if($('editor').open)applyEditorPreviewView()}).observe($('editStage'));

@@ -30,7 +30,7 @@ function flowReconcile(){
     return;
   }
   const t=flowT();if(!t){flow.placement=[];return}
-  const n=t.rects.length,selected=flow.photos;
+  const n=flowPhotoCount(t),selected=flow.photos;
   const a=Array.from({length:n},(_,i)=>selected.includes(flow.placement[i])?flow.placement[i]:null);
   for(const id of selected){if(!a.includes(id)){const i=a.indexOf(null);if(i>=0)a[i]=id}}
   flow.placement=a;
@@ -38,7 +38,7 @@ function flowReconcile(){
   if(selected.length<=n)flow.photos=a.filter(Boolean);
 }
 function flowSwapSlots(from,to){
-  const t=flowT();if(flow.busy||!t||from===to||from<0||to<0||from>=t.rects.length||to>=t.rects.length)return false;
+  const t=flowT();if(flow.busy||!t||from===to||from<0||to<0||from>=flowPhotoCount(t)||to>=flowPhotoCount(t))return false;
   flowReconcile();if(!flow.placement[from])return false;
   [flow.placement[from],flow.placement[to]]=[flow.placement[to],flow.placement[from]];
   flow.photos=flow.placement.filter(Boolean);return true;
@@ -53,10 +53,11 @@ function flowResetArrangement(){
 // or change the 44 existing formal templates. The formal selection is separate.
 const FLOW_DRAFT_ROWS=[[],[1],[1,1],[1,2],[2,2],[2,3],[2,2,2],[2,2,3],[3,3,2],[3,3,3]];
 function flowIsProvisional(){return flow.order==='photos'&&flow.phase==='photos'}
+const flowPhotoCount=t=>t?.photoCount??t?.rects.length??0;
 function presetTemplate(data,name){
   if(!data||!Array.isArray(data.slots)||!data.slots.length)return null;
   if(data.slots.some(s=>!s||![s.x,s.y,s.w,s.h].every(Number.isFinite)||s.w<=0||s.h<=0))return null;
-  return {id:data.template||'preset',name,category:'PRESET',rects:data.slots.map(s=>[s.x,s.y,s.w,s.h]),shapes:data.slots.map(s=>s.shape||'rect'),free:!!data.free,bg:data.background?.mode==='photo'};
+  return {id:data.template||'preset',name,category:'PRESET',rects:data.slots.map(s=>[s.x,s.y,s.w,s.h]),shapes:data.slots.map(s=>s.shape||'rect'),photoCount:data.slots.filter(s=>!solidSlot(s)).length,solidColors:data.slots.map(s=>solidSlot(s)?s.solidColor:null),stackIndices:slotStack(data),free:!!data.free,bg:data.background?.mode==='photo'};
 }
 function flowFormalT(){
   if(flow.order==='preset')return flow.preset?presetTemplate(flow.preset.data,flow.preset.name):null;
@@ -73,7 +74,7 @@ function flowChoosePreset(index){
   data.customW=clamp(Number(data.customW)||4,1,100);data.customH=clamp(Number(data.customH)||5,1,100);
   flow.preset={name:p.name,data};flow.presetIndex=index;flow.template=data.template;
   flow.ratio=data.ratio;flow.customW=data.customW;flow.customH=data.customH;
-  flow.photos=flow.photos.slice(0,t.rects.length);flow.placement=[];flowReconcile();flowResetViews();return true
+  flow.photos=flow.photos.slice(0,flowPhotoCount(t));flow.placement=[];flowReconcile();flowResetViews();return true
 }
 function flowProvisionalT(){
   const n=clamp(flow.photos.length,0,FLOW_MAX),rows=FLOW_DRAFT_ROWS[n]||[],rects=[];
@@ -83,7 +84,7 @@ function flowProvisionalT(){
 function flowT(){return flowIsProvisional()?flowProvisionalT():flowFormalT()}
 function flowAspect(){return flow.ratio==='custom'?clamp(flow.customW/flow.customH,.1,10):flow.ratio.split(':').map(Number).reduce((a,b)=>a/b)}
 function flowRatioText(){return flow.ratio==='custom'?flow.customW+':'+flow.customH:flow.ratio}
-function flowLimit(){return flow.order!=='photos'&&flowT()?flowT().rects.length:FLOW_MAX}
+function flowLimit(){return flow.order!=='photos'&&flowT()?flowPhotoCount(flowT()):FLOW_MAX}
 function flowEligible(){return orderedTemplates().filter(t=>(flow.category==='ALL'||t.category===flow.category)&&(flow.order==='photos'?t.rects.length===flow.photos.length:flow.countFilter==='all'||t.rects.length===Number(flow.countFilter)))}
 function flowFormatAspect(r){
   if(!Number.isFinite(r)||r<=0)return '—';
@@ -209,7 +210,7 @@ function flowDraft(){
   const t=flowT();if(!t)return null;
   if(flow.order==='preset'&&flow.preset){
     flowReconcile();const d=clone(flow.preset.data);
-    d.photos=flow.photos.slice();d.slots.forEach((s,i)=>s.photo=flow.placement[i]||null);
+    d.photos=flow.photos.slice();let i=0;d.slots.forEach(s=>s.photo=solidSlot(s)?null:flow.placement[i++]||null);
     d.background.image=flow.bg;if(flow.bg)d.background.mode='photo';
     return d;
   }
@@ -337,7 +338,7 @@ function flowPresetHTML(){
   const cards=getPresets().map((p,i)=>{
     const t=presetTemplate(p?.data,p?.name);if(!t)return '';
     const d=p.data,rt=d.ratio==='custom'?(Number(d.customW)||4)+':'+(Number(d.customH)||5):FLOW_RATIOS.includes(d.ratio)?d.ratio:'4:5',a=rt.split(':').map(Number),aspect=clamp(a[0]/a[1],.1,10);
-    return '<button class="flow-preset-card" data-flow-preset="'+i+'" aria-pressed="'+(flow.presetIndex===i)+'">'+thumbHTML(t,aspect)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(rt)+' ・ '+t.rects.length+'枚'+(t.bg?' ・ 背景写真':'')+'</small></span><span class="arrow">›</span></button>';
+    return '<button class="flow-preset-card" data-flow-preset="'+i+'" aria-pressed="'+(flow.presetIndex===i)+'">'+thumbHTML(t,aspect)+'<span><strong>'+esc(p.name)+'</strong><small>'+esc(rt)+' ・ '+flowPhotoCount(t)+'枚'+(t.bg?' ・ 背景写真':'')+'</small></span><span class="arrow">›</span></button>';
   }).filter(Boolean);
   return '<div class="flow-preset-list">'+(cards.length?cards.join(''):'<div class="flow-panel flow-preset-empty">保存済みのプリセットはありません。<small>編集画面でデザインを保存すると、ここから使えます。</small></div>')+'</div>';
 }
@@ -380,7 +381,7 @@ function flowRender(){
   if(home){$('flowBody').innerHTML=flowHomeHTML();flowObserveStages();return}
   if(presetStep){
     const chosen=flowFormalT();$('flowTitle').textContent='プリセットを選択';$('flowStep').textContent='準備 1/2';
-    $('flowBody').innerHTML=flowPresetHTML();$('flowNext').textContent=chosen?'写真を選択（'+chosen.rects.length+'枚）':'写真を選択';
+    $('flowBody').innerHTML=flowPresetHTML();$('flowNext').textContent=chosen?'写真を選択（'+flowPhotoCount(chosen)+'枚）':'写真を選択';
     $('flowNext').disabled=!chosen;$('flowStatus').textContent=chosen?chosen.name:'プリセットを選択してください';flowObserveStages();return;
   }
   const first=(flow.order==='photos'&&photoStep)||(flow.order==='layouts'&&!photoStep);
@@ -390,7 +391,7 @@ function flowRender(){
   if(photoStep){
     const exact=flow.order!=='photos';
     $('flowNext').textContent=exact?'編集画面へ':'レイアウトを選択';
-    $('flowNext').disabled=flow.busy||flow.photos.length===0||(exact&&(!selected||flow.photos.length!==selected.rects.length));
+    $('flowNext').disabled=flow.busy||(!exact&&flow.photos.length===0)||(exact&&(!selected||flow.photos.length!==flowPhotoCount(selected)));
     $('flowStatus').textContent=(exact?'配置写真 ':'仮配置 ')+flow.photos.length+(exact?' / '+flowLimit():'')+'枚　・　背景 '+(flow.bg?'1枚':'なし')+(flow.order==='photos'&&flow.bg&&!flow.photos.length?'（配置写真を選択）':'');
   }else{
     $('flowNext').textContent=flow.order==='photos'?'編集画面へ':selected?'写真を選択（'+selected.rects.length+'枚）':'写真を選択';
@@ -419,7 +420,7 @@ function flowBack(){
 }
 function flowNext(){
   if(flow.busy)return false;
-  if(flow.phase==='presets'){if(!flow.preset)return false;flow.phase='photos';flowReconcile();flowResetViews();flowResetHistory();flowRender();flowScrollTop();if(!flow.pool.length)$('flowFile').click();return true}
+  if(flow.phase==='presets'){if(!flow.preset)return false;flow.phase='photos';flowReconcile();flowResetViews();flowResetHistory();flowRender();flowScrollTop();if(!flow.pool.length&&flowPhotoCount(flowT())>0)$('flowFile').click();return true}
   if(flow.phase==='photos'){
     if(flow.order!=='photos')return flowFinish();
     if(!flow.photos.length)return false;
@@ -436,7 +437,7 @@ function flowNext(){
   return false;
 }
 function flowFinish(){
-  const t=flowFormalT();if(flowIsProvisional()||!t||flow.busy||flow.photos.length!==t.rects.length||flow.photos.some(id=>!imageStore.has(id))||(flow.bg&&!imageStore.has(flow.bg)))return false;
+  const t=flowFormalT();if(flowIsProvisional()||!t||flow.busy||flow.photos.length!==flowPhotoCount(t)||flow.photos.some(id=>!imageStore.has(id))||(flow.bg&&!imageStore.has(flow.bg)))return false;
   let d=flowDraft(),keep=new Set([...flow.pool,...d.photos,...(d.background.image?[d.background.image]:[])]);
   // Every still-loaded candidate remains accessible in the editor; explicitly
   // deleted preparation photos are discarded, while undo keeps active data.
@@ -470,7 +471,7 @@ async function flowLoadFiles(files){
 function flowGeometry(canvas){
   if(!canvas||!flowT())return [];
   const d=flowDraft(),before=state;
-  try{state=d;return d.slots.map(s=>({...slotRect(s,canvas.width,canvas.height),shape:s.shape,photo:s.photo,rotation:s.rotation||0,visible:s.visible!==false}))}
+  try{state=d;return d.slots.map((s,i)=>({...slotRect(s,canvas.width,canvas.height),shape:s.shape,photo:s.photo,rotation:s.rotation||0,visible:s.visible!==false,solid:solidSlot(s),z:Number.isFinite(s.stackOrder)?s.stackOrder:i})).filter(s=>!s.solid)}
   finally{state=before}
 }
 function flowHit(canvas,x,y){
@@ -480,7 +481,7 @@ function flowHit(canvas,x,y){
   const px=(x-b.left)*canvas.width/b.width,py=(y-b.top)*canvas.height/b.height;
   if(px<0||py<0||px>canvas.width||py>canvas.height)return -1;
   const rs=flowGeometry(canvas);
-  for(let i=rs.length-1;i>=0;i--){
+  for(const i of rs.map((_,i)=>i).sort((a,b)=>rs[b].z-rs[a].z||b-a)){
     const r=rs[i],dx=px-r.x-r.w/2,dy=py-r.y-r.h/2;
     if(!r.visible)continue;const a=-r.rotation*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
     if(pointInShape(dx*c-dy*s,dx*s+dy*c,r.w,r.h,r.shape))return i;
@@ -538,7 +539,7 @@ function flowPointerDown(stage,kind,e){
   if(typeof e.pointerId==='number')try{stage.setPointerCapture?.(e.pointerId)}catch{}
   if(g.points.size===1){
     flowGestureBase(g);
-    if(g.source>=0&&flow.placement[g.source]&&flowT().rects.length>1)g.timer=setTimeout(()=>flowActivateHold(g),FLOW_HOLD_MS);
+    if(g.source>=0&&flow.placement[g.source]&&flowPhotoCount(flowT())>1)g.timer=setTimeout(()=>flowActivateHold(g),FLOW_HOLD_MS);
   }else{
     flowFullTap.cancel();flowClearHold(g);flowRemoveDragVisuals(g);g.mode='pan';flowGestureBase(g);
   }
